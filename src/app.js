@@ -67,9 +67,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- M3U ---------- */
 const nz=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+/* "24h", "24 horas", "24/7" no nome ou na categoria */
+const L24=/(^|[^a-z0-9])(24 ?(h|hs|hr|hrs|horas?)|24[\/x -]?7)($|[^a-z0-9])/;
 const EP=/\bS\d{1,2}\s?E\d{1,3}\b|\bT\d{1,2}\s?E\d{1,3}\b|\b\d{1,2}x\d{2,3}\b|temporada/i;
 const kind=i=>{const u=i.u.split('?')[0].toLowerCase(),g=i.g.toLowerCase();
  if(/\/series\//.test(u))return 'series';if(/\/movie\//.test(u))return 'movie';if(/\/live\//.test(u))return 'tv';
+ if(/\.(mp4|mkv|avi|mov|wmv|flv|mpg|mpeg|webm|ts)$/.test(u)&&L24.test(nz(i.g+' '+i.n)))return 'tv'; /* canal 24 h servido como arquivo contínuo */
  if(/\.(mp4|mkv|avi|mov|wmv|flv|mpg|mpeg|webm)$/.test(u))return EP.test(i.n)||/s[eé]ries?|novelas?|animes?|doramas?|temporada/.test(g)?'series':'movie';
  if(/\.(m3u8|ts)$/.test(u)||/rtmp|rtsp/.test(u))return 'tv';
  if(/canais|canal|24\s?h|ao vivo|live|\btv\b|esporte|abertos|not[ií]cias/.test(g))return 'tv';
@@ -90,7 +93,7 @@ async function parse(t){const out=[],tvg=(t.slice(0,2000).match(/(?:url-tvg|x-tv
  return{out,tvg}}
 /* Lista já processada: guardada (criptografada) para o app abrir sem baixar/ler/processar tudo de novo.
    Troque PV se mudar a forma de processar a lista (kind, adItem, nz...) para o cache antigo ser ignorado. */
-const PV=2,PN=4000;
+const PV=3,PN=4000;
 /* Em pedaços de 4000 itens, com pausa entre eles: nem gravar nem ler a lista congela a tela (PC fraco). */
 async function fastList(id){try{const b=await kv('get','ph:'+id);if(!b)return false;const t=await cDec(b);if(!t)return false;const h=JSON.parse(t);if(!h||h.v!=PV||!h.n||!h.c)return false;
  const out=[];for(let k=0;k<h.n;k++){const cb=await kv('get','pc:'+id+':'+k),ct=cb&&await cDec(cb);if(!ct)return false;const a=JSON.parse(ct);for(let j=0;j<a.length;j++)out.push(a[j]);await sleep(0)}
@@ -366,7 +369,7 @@ const ADW=window.ascDesk,hasWfs=!!(ADW&&ADW.setFullscreen);let wfs=false;
 const fs=h=>{try{if(h){const e=document.documentElement;e.requestFullscreen&&e.requestFullscreen().catch(()=>{})}else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch{}};
 const bars=h=>{if(!IM){try{if(CP.StatusBar)h?CP.StatusBar.hide():CP.StatusBar.show()}catch{}return fs(h)}try{Promise.resolve(IM.set({on:h})).catch(()=>{})}catch{}};
 /* ---------- Player ---------- */
-let hls,cur,zap=[],ht,dr=0,lt=0,tsT=0,de=0,okS=0,dead=0,sw=0,rcAt=0,MI=null,BC=null,SL=false,hSL=false,rtN=0,rtT=0,rtOk=0,rtU=null;const P=$('#player'),sk=$('#sk');
+let nT=0,hls,cur,zap=[],ht,dr=0,lt=0,tsT=0,de=0,okS=0,dead=0,sw=0,rcAt=0,MI=null,BC=null,SL=false,hSL=false,rtN=0,rtT=0,rtOk=0,rtU=null;const P=$('#player'),sk=$('#sk');
 const fmt=t=>{if(!isFinite(t))return'0:00';t=Math.floor(t);const h=Math.floor(t/3600),m=Math.floor(t%3600/60),q=String(t%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${q}`:`${m}:${q}`};
 const ic=(id,n)=>$(id).querySelector('use').setAttribute('href','#'+n);
 const live=()=>cur&&cur.t=='tv',spin=on=>$('#sp').hidden=!(on&&!dead);
@@ -383,11 +386,11 @@ function epgBar(){const E=$('#epg'),lv=live(),x=lv?epgOf(cur):null;$('#pe').text
  E.innerHTML=x?`<div class="n">Agora: ${esc(x.p.t)} <span style="font-weight:400">• ${hm(x.p.s)}–${hm(x.p.e)}</span></div><div class="bar"><i style="width:${Math.min(100,Math.max(0,(Date.now()-x.p.s)/(x.p.e-x.p.s)*100))}%"></i></div>`+(x.nx?`<div class="x">A seguir: ${esc(x.nx.t)} • ${hm(x.nx.s)}</div>`:''):'<div class="x">Programação indisponível</div>'}
 function saveP(done){if(!cur||live())return;const d=V.duration||0,t=V.currentTime;if(!isFinite(d)||!d)return;const p=ST.pos,o=p[cur.u];p[cur.u]={t,d,done:!!(done||t/d>=.92||(o&&typeof o=='object'&&o.done))};saveState()}
 /* Buffer sob medida: abre rápido (começa no 1º trecho) e guarda ~20-30s à frente para não travar */
-/* Perfil para canais 24 h / adultos: espera mais pelo servidor, tenta mais vezes e aceita emendas (troca de arquivo) maiores */
-const HS={manifestLoadingTimeOut:45000,manifestLoadingMaxRetry:6,manifestLoadingRetryDelay:2000,manifestLoadingMaxRetryTimeout:15000,
- levelLoadingTimeOut:30000,levelLoadingMaxRetry:6,levelLoadingRetryDelay:1500,levelLoadingMaxRetryTimeout:15000,
- fragLoadingTimeOut:30000,fragLoadingMaxRetry:8,fragLoadingRetryDelay:800,fragLoadingMaxRetryTimeout:10000,
- maxBufferHole:3,nudgeMaxRetry:12,liveSyncDurationCount:5};
+/* Perfil para canais 24 h / adultos: abre rápido como os outros e aceita melhor as emendas (troca de arquivo) */
+const HS={manifestLoadingTimeOut:8000,manifestLoadingMaxRetry:3,manifestLoadingRetryDelay:600,
+ levelLoadingTimeOut:10000,levelLoadingMaxRetry:4,levelLoadingRetryDelay:600,
+ fragLoadingTimeOut:15000,fragLoadingMaxRetry:6,fragLoadingRetryDelay:500,fragLoadingMaxRetryTimeout:8000,
+ maxBufferHole:3,nudgeMaxRetry:12,liveSyncDurationCount:4};
 const HC=(lv,f,sl)=>Object.assign({xhrSetup:(x,u)=>{x.open('GET',PX(u,sl),true)},enableWorker:true,lowLatencyMode:false,startFragPrefetch:true,capLevelToPlayerSize:true,testBandwidth:false,progressive:false,
  capLevelOnFPSDrop:true,maxBufferLength:lv?15:30,maxMaxBufferLength:lv?30:60,maxBufferSize:lv?30e6:60e6,backBufferLength:lv?5:20,
  liveSyncDurationCount:lv?4:3,liveMaxLatencyDurationCount:lv?16:Infinity,maxBufferHole:1.2,nudgeMaxRetry:8,
@@ -433,7 +436,7 @@ const PM=$('#pm'),RT=[2e3,4e3,8e3,15e3,2e4];let pmK='';
 const pmShow=(k,t,s)=>{const key=k+'|'+t+'|'+s;if(pmK==key)return;pmK=key;PM.className=k;$('#pmt').textContent=t;$('#pms').textContent=s||'';PM.querySelector('use').setAttribute('href',k=='down'?'#iwarn':'#iinfo');PM.hidden=false},
  pmHide=()=>{pmK='';PM.hidden=true};
 const rtOff=()=>{clearTimeout(rtT);rtT=0};
-function rtRun(){rtT=0;if(!cur||cur!=rtU||P.hidden)return;de=0;sw=0;rc=0;stuck=0;started=false;tsT=0;dead=0;if(CAND.length>1&&rtN>1)ci=(ci+1)%CAND.length;src(cur.u,0,1,false);wdOn()}
+function rtRun(){rtT=0;if(!cur||cur!=rtU||P.hidden)return;de=0;sw=0;rc=0;stuck=0;started=false;tsT=0;nT=0;dead=0;if(CAND.length>1&&rtN>1)ci=(ci+1)%CAND.length;src(cur.u,0,1,false);wdOn()}
 function reconnect(why,end){if(!cur||P.hidden||!live()||rtT)return;elog(why);
  const n=++rtN,off=!navigator.onLine,ms=window.__rtMs||Math.round(RT[Math.min(n,RT.length)-1]*(.85+Math.random()*.3));rtOk=0;
  gen++;wdOff();if(hls){try{hls.destroy()}catch{}hls=null}mpOff();
@@ -464,11 +467,13 @@ function src(u,at,fresh,forceNat){const g=++gen;if(live())u=CAND[ci]||u;UP=false
     p.attachMediaElement(V);p.on(mpegts.Events.MEDIA_INFO,i=>{if(p==mp)MI=i});p.on(mpegts.Events.ERROR,(t,d,i)=>{if(p!=mp)return;const cd=t=='NetworkError'&&i&&i.code;if(!started&&[401,403,404,410].includes(cd)&&nextCand())return;
      if(V.error)return; /* o vídeo já está em erro: quem trata é o aviso do vídeo (evita reiniciar duas vezes) */
      dbg('Canal .ts: '+d+(cd?' (HTTP '+cd+')':'')+(i&&i.msg?' '+String(i.msg).slice(0,70):''));
-     if(!started&&d=='FormatUnsupported'){giveUp(M4);return}
+     if(!started&&d=='FormatUnsupported'){if(!nT){nT=1;mpOff();nativ()}else giveUp(M4);return} /* não é .ts: tenta tocar como arquivo direto */
      setTimeout(()=>{if(p==mp&&!P.hidden&&cur&&!dead)recover()},800)});
     p.load();Promise.resolve(p.play()).catch(()=>{})}
    else giveUp('Este canal só existe em .ts e o leitor não carregou.')})};
  if(live()&&TSU.test(u)){tsGo();return}
+ /* Arquivo contínuo (.mp4/.mkv/.webm...): é assim que muitos canais 24 h e adultos em loop são servidos. O Chromium toca direto. Quando o arquivo acaba, o app reabre e o servidor segue para o próximo. */
+ if(live()&&/\.(mp4|mkv|avi|mov|webm|mpg|mpeg|flv|wmv)(\?|$)/i.test(u)){nativ();return}
  HL().then(()=>{if(g!=gen)return;
   if(!window.Hls)dbg('hls.js não carregou');
   if(!forceNat&&window.Hls&&Hls.isSupported()&&!/\.(mp4|mkv|avi|mov)(\?|$)/i.test(u)){
@@ -504,8 +509,8 @@ function tick(){if(P.hidden||!cur||RB||rtT)return;if(UP&&V.paused)return;
  stuck++;if(stuck>=2)spin(true);
  for(let i=0;i<V.buffered.length;i++){const s=V.buffered.start(i);if(s>t&&s-t<3){try{V.currentTime=s+.05}catch{}break}}
  if(live()&&!RB){if(started){if(stuck>=8)pmShow('down','Canal indisponível','Sem sinal. Tentando recuperar…')}
-  else if(stuck>=6)pmShow('wait',SL?'Preparando o canal…':'Abrindo o canal…',SL?'Canais 24 horas e adultos podem levar até 1 minuto para começar.':'Está demorando mais que o normal.')}
- if(stuck>=(started?(live()?(SL?20:14):25):(live()?(SL?50:12):20)))recover()}
+  else if(stuck>=6)pmShow('wait',SL?'Preparando o canal…':'Abrindo o canal…',SL?'Canais 24 horas e adultos às vezes demoram um pouco para começar.':'Está demorando mais que o normal.')}
+ if(stuck>=(started?(live()?(SL?20:14):25):(live()?12:20)))recover()}
 function recover(){if(P.hidden||!cur||rtT)return;const nw=Date.now();if(nw-rcAt<1000)return;rcAt=nw;stuck=0;const n=++rc;
  if(live()&&!started){if(n>=5)return giveUp(MO);spin(true);if(CAND.length>1)ci=(ci+1)%CAND.length;const g0=gen,u0=cur;gen++;if(hls){try{hls.destroy()}catch{}hls=null}mpOff();setTimeout(()=>{if(cur!=u0||P.hidden||dead)return;src(cur.u,0,1,CNAT&&!viaNat)},1200);return}
  if(!live()&&n>6){wdOff();gen++;if(hls){hls.destroy();hls=null}spin(false);toast('Não foi possível reproduzir. O servidor pode estar fora do ar ou o formato não é compatível.');return}
@@ -514,7 +519,7 @@ function recover(){if(P.hidden||!cur||rtT)return;const nw=Date.now();if(nw-rcAt<
  if(hls&&n%3){if(n%3==1)hls.startLoad(-1);else hls.recoverMediaError();V.play().catch(()=>{});return}
  src(cur.u,live()?0:V.currentTime,1,viaNat&&live())}
 addEventListener('online',()=>{if(P.hidden||!cur)return;if(rtT){rtOff();rtT=setTimeout(rtRun,300);return}rc=0;recover()});
-function play(it,list,from){if(epgAbort){try{epgAbort.abort()}catch{}epgAbort=null}V.preload='auto';cur=it;rtOff();rtN=0;rtOk=0;pmHide();SL=loopCh(it);stl=0;stT=Date.now();stA=[];FL={n:0,t:0,d:0,f:0,s:0,b:0};CAND=it.t=='tv'?cands(it.u):[it.u];ci=0;tsT=0;de=0;okS=0;dead=0;sw=0;MI=null;BC=null;zap=list&&list.length?list:[it];ori('landscape');bars(true);if(P.hidden)history.pushState({p:1},'');P.hidden=false;$('#quality').hidden=true;const tv=live();
+function play(it,list,from){if(epgAbort){try{epgAbort.abort()}catch{}epgAbort=null}V.preload='auto';cur=it;rtOff();rtN=0;rtOk=0;pmHide();SL=loopCh(it);stl=0;stT=Date.now();stA=[];FL={n:0,t:0,d:0,f:0,s:0,b:0};CAND=it.t=='tv'?cands(it.u):[it.u];ci=0;tsT=0;nT=0;de=0;okS=0;dead=0;sw=0;MI=null;BC=null;zap=list&&list.length?list:[it];ori('landscape');bars(true);if(P.hidden)history.pushState({p:1},'');P.hidden=false;$('#quality').hidden=true;const tv=live();
  $('#pt').textContent=it.n;ic('#pv',tv?'sprev':'rw10');ic('#nx',tv?'snext':'fw10');ic('#pp','pause');$('#lv').hidden=!tv;UP=false;$('#sk').hidden=tv;$('#tm').hidden=tv;
  $('#pr').style.width=$('#bf').style.width='0';$('#th').style.left='0';$('#t1').textContent=$('#t2').textContent='0:00';
  $('#pf').classList.toggle('on',S.fav.includes(favK(it)));spin(true);src(it.u);wdOn();epgBar();ui();
@@ -586,10 +591,18 @@ async function infoSheet(){if(!cur)return;ui();
   'Este PC toca: H.264 '+sup('video/mp4; codecs="avc1.64001f"')+' · H.265 '+sup('video/mp4; codecs="hvc1.1.6.L93.B0"')+' · AC3 '+sup('audio/mp4; codecs="ac-3"')+' · EAC3 '+sup('audio/mp4; codecs="ec-3"'),
   gpu,'','Últimos avisos:',...(ELOG.length?ELOG:['(nenhum)'])].filter(x=>x!=='').join('\n');
  let text=mk();
- sh('<b>Informações do canal</b><pre class="sy" id="ifx" style="max-height:52vh;white-space:pre-wrap;font:inherit;font-size:.85em">'+esc(text)+'</pre><button class="btn p" id="ifc">Copiar</button><button class="btn" id="ifz">Fechar</button>');
+ sh('<b>Informações do canal</b><pre class="sy" id="ifx" style="max-height:52vh;white-space:pre-wrap;font:inherit;font-size:.85em">'+esc(text)+'</pre><button class="btn p" id="ifc">Copiar</button><button class="btn" id="ifp">Testar endereço do canal</button><button class="btn" id="ifz">Fechar</button>');
+ $('#ifp').onclick=async()=>{const b=$('#ifp');b.disabled=true;b.textContent='Testando…';const r=await probe(CAND[ci]||cur.u);text+='\n\nTeste do endereço: '+r;const pre=$('#ifx');if(pre)pre.textContent=text;b.textContent='Testar de novo';b.disabled=false};
  $('#ifc').onclick=async()=>{try{await navigator.clipboard.writeText(text);toast('Copiado.',1)}catch{toast('Não consegui copiar. Selecione o texto e use Ctrl+C.')}};
  $('#ifz').onclick=()=>{$('#sheet').hidden=true};
  if(ADW&&ADW.gpuInfo){try{const g=await ADW.gpuInfo();gpu='Decodificação de vídeo: '+g.video_decode+(g.nohw?' (hardware desligado nos Ajustes)':'')+'\nPlaca de vídeo: '+(g.gl||'?')+'\nChromium '+g.chrome+' · Electron '+g.electron;text=mk();const pre=$('#ifx');if(pre)pre.textContent=text}catch{}}}
+/* Teste do endereço: baixa só os primeiros bytes e diz o que o servidor entrega (lista HLS, MPEG-TS, MP4, MKV, página de erro...) */
+async function probe(u){const c=new AbortController(),t0=performance.now();
+ try{const r=await tf(u,12000,c.signal),rd=r.body.getReader(),{value}=await rd.read(),ms=Math.round(performance.now()-t0);c.abort();
+  const b=value||new Uint8Array(),a=n=>String.fromCharCode(...b.slice(0,n)),
+  f=a(7)=='#EXTM3U'?'lista HLS (.m3u8)':b[0]==0x47?'MPEG-TS':a(12).slice(4,8)=='ftyp'?'MP4':(b[0]==0x1a&&b[1]==0x45&&b[2]==0xdf&&b[3]==0xa3)?'MKV/WebM':/^\s*</.test(a(20))?'página de texto/erro (não é vídeo)':'desconhecido';
+  return'HTTP '+r.status+' · '+(r.headers.get('content-type')||'sem tipo')+' · formato: '+f+' · 1º dado em '+ms+' ms'}
+ catch(e){return'sem resposta em 12 s ('+((e&&e.name)||'erro')+')'}}
 $('#inf').onclick=infoSheet;
 $('#pip').onclick=async()=>{try{document.pictureInPictureElement?await document.exitPictureInPicture():await V.requestPictureInPicture()}catch{toast('Imagem sobre imagem indisponível para este vídeo.',1)}};
 V.onclick=()=>{clearTimeout(ck);ck=setTimeout(tog,230)};V.ondblclick=()=>{clearTimeout(ck);togFs()};let ck;

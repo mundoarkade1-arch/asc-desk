@@ -20,17 +20,24 @@ const MEDIA = fs.mkdtempSync(path.join(os.tmpdir(), 'ascdesk-media-'));
 const ff = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '10',
   '-c:v', 'libvpx-vp9', '-b:v', '150k', '-g', '30', '-keyint_min', '30', '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-c:a', 'libopus', '-b:a', '48k',
   '-f', 'hls', '-hls_time', '2', '-hls_playlist_type', 'vod', '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_segment_filename', 'seg%d.m4s', 'index.m3u8'], { cwd: MEDIA });
-if (ff.error || ff.status !== 0) { console.log('Não consegui gerar o vídeo de teste (ffmpeg com libvpx-vp9 e libopus é necessário).', ff.error || String(ff.stderr)); process.exit(2); }
+const ff2 = ff.status === 0 ? spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '8', '-c:v', 'libvpx-vp9', '-b:v', '150k', '-deadline', 'realtime', '-cpu-used', '8', '-c:a', 'libopus', '-b:a', '48k', 'file.mp4'], { cwd: MEDIA }) : ff;
+if (ff.error || ff.status !== 0 || ff2.status !== 0) { console.log('Não consegui gerar o vídeo de teste (ffmpeg com libvpx-vp9 e libopus é necessário).', ff.error || String(ff.stderr)); process.exit(2); }
 
 /* ---------- servidor IPTV falso: cada canal tem um "estado" que o teste muda ---------- */
 const mk = () => ({ delay: 0, down: false, noend: false, manifest: 0, seg: 0 });
-const ch = { normal: mk(), loop: mk() };
+const ch = { normal: mk(), loop: mk(), file: mk() };
 const reset = () => { for (const c of Object.values(ch)) Object.assign(c, mk()); };
 const iptv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'); const port = iptv.address().port;
   if (u.pathname === '/list.m3u') {
     res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' });
-    return res.end(`#EXTM3U\n#EXTINF:-1 group-title="Abertos",Canal Normal\nhttp://127.0.0.1:${port}/ch/normal/index.m3u8\n#EXTINF:-1 group-title="CANAIS 24 HORAS",Chaves 24h\nhttp://127.0.0.1:${port}/ch/loop/index.m3u8\n`);
+    return res.end(`#EXTM3U\n#EXTINF:-1 group-title="Abertos",Canal Normal\nhttp://127.0.0.1:${port}/ch/normal/index.m3u8\n#EXTINF:-1 group-title="CANAIS 24 HORAS",Chaves 24h\nhttp://127.0.0.1:${port}/ch/loop/index.m3u8\n#EXTINF:-1 group-title="CANAIS 24 HORAS",Filme Loop\nhttp://127.0.0.1:${port}/live/u/p/9.mp4\n`);
+  }
+  if (u.pathname === '/live/u/p/9.mp4') {
+    ch.file.manifest++;
+    const body = fs.readFileSync(path.join(MEDIA, 'file.mp4'));
+    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': body.length });
+    return res.end(body);
   }
   const m = u.pathname.match(/^\/ch\/(normal|loop)\/(index\.m3u8|init\.mp4|seg\d+\.m4s)$/);
   if (!m) { res.writeHead(404); return res.end(); }
@@ -44,7 +51,8 @@ const iptv = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': pl ? 'application/vnd.apple.mpegurl' : 'video/mp4', 'Content-Length': body.length });
     res.end(body);
   };
-  if (pl && c.delay) setTimeout(send, c.delay); else send();
+  if (pl && c.delay) { const d = c.delay; c.delay = 0; setTimeout(send, d); } /* servidor 'esquentando': só o 1º pedido demora; depois a fila já está montada */
+  else send();
 }).listen(0, '127.0.0.1');
 
 /* ---------- o app (src/) + proxy como no main.js ---------- */
@@ -112,29 +120,41 @@ ok(true, 'canal comum toca de verdade (currentTime avançou)');
 ok((await banner()).hidden, 'sem aviso na tela enquanto o canal toca bem');
 await closeP();
 
-console.log('\n3) Canal 24 h com servidor lento para começar (manifesto leva 20 s)');
-reset(); ch.normal.delay = 20000; ch.loop.delay = 20000;
-await openCh('Canal Normal'); await sleep(18000);
-info('canal comum, mesmo servidor lento: ' + ch.normal.manifest + ' pedidos do manifesto em 18 s (esperado >1: ele desiste e repete)');
-await closeP(); await sleep(500);
-await openCh('Chaves 24h'); await sleep(9000);
+console.log('\n3) Canal 24 h com servidor que demora no 1º pedido (20 s): abre rápido, sem esperar tudo isso');
+reset(); ch.loop.delay = 20000;
+const t0 = Date.now(); await openCh('Chaves 24h'); await sleep(8000);
 const w = await banner();
 ok(!w.hidden && w.t === 'Preparando o canal…', 'aviso neutro "Preparando o canal…" aparece enquanto espera (não finge erro)');
-ok(await p.evaluate(() => SL === true), 'canal 24 h usa o perfil de espera maior');
-await sleep(6000);
-ok(ch.loop.manifest === 1, 'canal 24 h espera na MESMA conexão: 1 só pedido, sem reiniciar o servidor (pedidos: ' + ch.loop.manifest + ')');
 await playing(0.5);
-ok(true, 'toca assim que o servidor responde (depois de ~20 s)');
+const dt = Math.round((Date.now() - t0) / 1000);
+ok(dt <= 20, 'abriu em ' + dt + ' s, sem esperar os 20 s do 1º pedido (desiste cedo do pedido parado e repete)');
 await sleep(400);
 ok((await banner()).hidden, 'o aviso some sozinho quando a imagem começa');
 await closeP();
 
 console.log('\n3b) Trocar de canal (zapping) do comum para o 24 h, sem fechar o player');
 reset(); await openCh('Canal Normal'); await playing(1);
-ch.loop.delay = 20000; await openCh('Chaves 24h'); await sleep(17000);
-ok(await p.evaluate(() => SL === true && hSL === true), 'ao trocar para canal 24 h o leitor é recriado com o perfil lento (não reaproveita o do canal comum)');
-ok(ch.loop.manifest === 1, 'e espera os 20 s numa única conexão (pedidos: ' + ch.loop.manifest + ')');
+ch.loop.delay = 20000; await openCh('Chaves 24h');
+ok(await p.evaluate(() => SL === true && hSL === true), 'ao trocar para canal 24 h o leitor é recriado com o perfil 24 h (não reaproveita o do canal comum)');
 await playing(0.5); await closeP();
+
+console.log('\n3c) Canal 24 h servido como ARQUIVO contínuo (.mp4): antes dava "formato não suportado"');
+reset(); await p.evaluate(() => { window.__rtMs = 800; window.__pml.length = 0; });
+ok(await p.evaluate(() => S.by.tv.some((i) => i.n === 'Filme Loop')), 'o item .mp4 em categoria 24 h aparece em Canais (e não em Filmes)');
+const t1 = Date.now(); await openCh('Filme Loop'); await playing(1);
+ok(true, 'toca direto, sem leitor HLS/TS, em ' + Math.round((Date.now() - t1) / 1000) + ' s');
+ok(await p.evaluate(() => !hls && !mp && viaNat), 'usou o leitor nativo do navegador');
+await p.waitForFunction(() => window.__pml.some((t) => /A transmissão terminou/.test(t)), null, { timeout: 25000, polling: 250 });
+await playing(0.5, 5);
+ok(true, 'quando o arquivo acaba, reabre e toca de novo (o servidor segue para o próximo)');
+await closeP();
+
+console.log('\n3d) Teste do endereço (diagnóstico)');
+await openCh('Filme Loop'); await playing(0.5); await p.evaluate(() => infoSheet()); await sleep(300);
+await p.click('#ifp'); await p.waitForFunction(() => /Teste do endereço:/.test(document.querySelector('#ifx').textContent), null, { timeout: 15000 });
+const pr = await p.textContent('#ifx');
+ok(/HTTP 200/.test(pr) && /formato: MP4/.test(pr), 'mostra HTTP 200 e reconhece o formato MP4');
+await p.keyboard.press('Escape'); await closeP();
 
 console.log('\n4) Canal fora do ar: nunca desiste e volta sozinho');
 reset(); ch.normal.down = true; await p.evaluate(() => { window.__rtMs = 500; window.__pml.length = 0; });

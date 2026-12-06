@@ -47,10 +47,11 @@ Listas M3U e Xtream (login), EPG, favoritos, continuar assistindo, controle pare
 
 ## Canais 24 horas, adultos e reconexão automática
 
-- **Canais 24 h e adultos** (nome ou categoria com "24h", "24 horas", "24/7", "loop", "maratona", ou conteúdo adulto) rodam em loop no servidor: um filme/episódio atrás do outro. Muitos só começam a transmitir depois do 1º pedido, então o app **espera mais** por eles (até 45 s por resposta, mais tentativas) e mostra "Preparando o canal…".
+- **Canais 24 h e adultos** (nome ou categoria com "24h", "24 horas", "24/7", "loop", "maratona", ou conteúdo adulto) rodam em loop no servidor. O app abre rápido como os outros (desiste cedo de um pedido parado e repete) e aceita melhor a troca de um arquivo para o próximo.
+- **Canal servido como arquivo contínuo** (endereço terminando em `.mp4`, `.mkv`, `.webm`...): toca direto no leitor do navegador. Quando o arquivo acaba, o app reabre e o servidor segue para o próximo. Itens `.mp4` em categorias "24h" aparecem em Canais.
 - **Canal indisponível**: se o canal não responde, perde o sinal ou a transmissão termina (fim da fila), aparece um aviso no meio da tela, acima dos controles, e o app **tenta de novo sozinho, sem parar**, com espera crescente (2 → 20 s). Voltando o sinal, o aviso some. Sem internet, ele reconecta assim que a conexão volta.
 - Filmes e séries continuam como antes (param e explicam o erro).
-- **Informações do canal** (tecla `I`) mostra o perfil usado e quantas reconexões seguidas houve.
+- **Informações do canal** (tecla `I`) mostra o perfil usado, as reconexões e tem o botão **Testar endereço do canal**, que diz o que o servidor entrega (HLS, MPEG-TS, MP4, MKV ou página de erro). Atenção: em servidores de 1 conexão por login o teste pode derrubar o canal que está tocando.
 - A posição do aviso é ajustável pela variável CSS `--pm-bottom` em `src/style.css`.
 
 ## Segurança
