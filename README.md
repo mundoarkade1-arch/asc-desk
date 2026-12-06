@@ -47,7 +47,7 @@ Listas M3U e Xtream (login), EPG, favoritos, continuar assistindo, controle pare
 
 ## Canais 24 horas, adultos e reconexão automática
 
-- **Canais 24 h e adultos** (nome ou categoria com "24h", "24 horas", "24/7", "loop", "maratona", ou conteúdo adulto) rodam em loop no servidor. O app abre rápido como os outros (desiste cedo de um pedido parado e repete) e aceita melhor a troca de um arquivo para o próximo.
+- **Canais 24 h e adultos** (nome ou categoria com "24h", "24 horas", "24/7", "loop", "maratona", ou conteúdo adulto) rodam em loop no servidor. Eles abrem pelo **`.ts` primeiro** (sinal direto, começa em poucos segundos; o `.m3u8` espera o servidor gerar trechos) e o app lembra, canal por canal, qual formato abriu. Têm estoque de vídeo maior para engasgar menos e toleram melhor a troca de um arquivo para o próximo. Canais comuns não mudam.
 - **Canal servido como arquivo contínuo** (endereço terminando em `.mp4`, `.mkv`, `.webm`...): toca direto no leitor do navegador. Quando o arquivo acaba, o app reabre e o servidor segue para o próximo. Itens `.mp4` em categorias "24h" aparecem em Canais.
 - **Canal indisponível**: se o canal não responde, perde o sinal ou a transmissão termina (fim da fila), aparece um aviso no meio da tela, acima dos controles, e o app **tenta de novo sozinho, sem parar**, com espera crescente (2 → 20 s). Voltando o sinal, o aviso some. Sem internet, ele reconecta assim que a conexão volta.
 - Filmes e séries continuam como antes (param e explicam o erro).

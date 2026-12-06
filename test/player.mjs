@@ -31,13 +31,18 @@ const iptv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'); const port = iptv.address().port;
   if (u.pathname === '/list.m3u') {
     res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' });
-    return res.end(`#EXTM3U\n#EXTINF:-1 group-title="Abertos",Canal Normal\nhttp://127.0.0.1:${port}/ch/normal/index.m3u8\n#EXTINF:-1 group-title="CANAIS 24 HORAS",Chaves 24h\nhttp://127.0.0.1:${port}/ch/loop/index.m3u8\n#EXTINF:-1 group-title="CANAIS 24 HORAS",Filme Loop\nhttp://127.0.0.1:${port}/live/u/p/9.mp4\n`);
+    return res.end(`#EXTM3U\n#EXTINF:-1 group-title="Abertos",Canal Normal\nhttp://127.0.0.1:${port}/ch/normal/index.m3u8\n#EXTINF:-1 group-title="CANAIS 24 HORAS",Chaves 24h\nhttp://127.0.0.1:${port}/ch/loop/index.m3u8\n#EXTINF:-1 group-title="CANAIS 24 HORAS",Filme Loop\nhttp://127.0.0.1:${port}/live/u/p/9.mp4\n#EXTINF:-1 group-title="CANAIS 24 HORAS",Desenho 24h\nhttp://127.0.0.1:${port}/live/u/p/5.m3u8\n#EXTINF:-1 group-title="Abertos",Globo Xtream\nhttp://127.0.0.1:${port}/live/u/p/6.m3u8\n`);
   }
   if (u.pathname === '/live/u/p/9.mp4') {
     ch.file.manifest++;
     const body = fs.readFileSync(path.join(MEDIA, 'file.mp4'));
     res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': body.length });
     return res.end(body);
+  }
+  const x = u.pathname.match(/^\/live\/u\/p\/(6\.m3u8|init\.mp4|seg\d+\.m4s)$/); /* canal comum no estilo Xtream: o mesmo HLS real */
+  if (x) {
+    const f = x[1] === '6.m3u8' ? 'index.m3u8' : x[1], body = fs.readFileSync(path.join(MEDIA, f));
+    res.writeHead(200, { 'Content-Type': f.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4', 'Content-Length': body.length }); return res.end(body);
   }
   const m = u.pathname.match(/^\/ch\/(normal|loop)\/(index\.m3u8|init\.mp4|seg\d+\.m4s)$/);
   if (!m) { res.writeHead(404); return res.end(); }
@@ -81,6 +86,7 @@ const mock = () => {
     checkUpdate: async () => ({ state: 'none' }), downloadUpdate: async () => true, installUpdate: async () => {}, onUpdate: () => () => {},
     setFullscreen: async () => {}, onFullscreen: () => () => {},
   };
+  window.mpegts = { isSupported: () => true, Events: { ERROR: 'error', MEDIA_INFO: 'mi' }, createPlayer: ({ url }, cfg) => { window.__tsurl = url; window.__tscfg = cfg; return { attachMediaElement() {}, on() {}, load() {}, play() { return Promise.resolve(); }, destroy() {} }; } };
 };
 
 const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -124,7 +130,7 @@ console.log('\n3) Canal 24 h com servidor que demora no 1º pedido (20 s): abre 
 reset(); ch.loop.delay = 20000;
 const t0 = Date.now(); await openCh('Chaves 24h'); await sleep(8000);
 const w = await banner();
-ok(!w.hidden && w.t === 'Preparando o canal…', 'aviso neutro "Preparando o canal…" aparece enquanto espera (não finge erro)');
+ok(w.hidden || !/Preparando|Abrindo|24 horas/.test(w.t + w.s), 'enquanto abre, NÃO aparece mensagem de "canal 24 horas demora para abrir"');
 await playing(0.5);
 const dt = Math.round((Date.now() - t0) / 1000);
 ok(dt <= 20, 'abriu em ' + dt + ' s, sem esperar os 20 s do 1º pedido (desiste cedo do pedido parado e repete)');
@@ -155,6 +161,26 @@ await p.click('#ifp'); await p.waitForFunction(() => /Teste do endereço:/.test(
 const pr = await p.textContent('#ifx');
 ok(/HTTP 200/.test(pr) && /formato: MP4/.test(pr), 'mostra HTTP 200 e reconhece o formato MP4');
 await p.keyboard.press('Escape'); await closeP();
+
+console.log('\n3e) Ordem dos formatos (.ts abre direto; .m3u8 espera o servidor gerar trechos)');
+const ord = await p.evaluate(() => { const u = 'http://h/live/u/p/7.m3u8'; localStorage.removeItem('asc_fu'); localStorage.removeItem('asc_fm');
+  SL = false; const comum = cands(u).map((x) => x.split('.').pop()); SL = true; const l24 = cands(u).map((x) => x.split('.').pop());
+  localStorage.asc_fm = JSON.stringify({ 'h': 'm3u8' }); const l24host = cands(u).map((x) => x.split('.').pop());
+  localStorage.asc_fu = JSON.stringify({ 'http://h/live/u/p/7': 'm3u8' }); const l24canal = cands(u).map((x) => x.split('.').pop());
+  SL = false; localStorage.removeItem('asc_fu'); localStorage.removeItem('asc_fm'); return { comum, l24, l24host, l24canal }; });
+ok(ord.comum[0] === 'm3u8', 'canal comum: continua tentando .m3u8 primeiro (sem mudança)');
+ok(ord.l24[0] === 'ts', 'canal 24 h / adulto: tenta .ts primeiro');
+ok(ord.l24host[0] === 'ts', 'memória por servidor de canais comuns não atrapalha os 24 h');
+ok(ord.l24canal[0] === 'm3u8', 'se o .ts falhou NAQUELE canal, o app lembra e usa .m3u8 primeiro');
+reset(); await p.evaluate(() => { delete window.__tsurl; });
+const t2 = Date.now(); await openCh('Desenho 24h'); await p.waitForFunction(() => !!window.__tsurl, null, { timeout: 8000 });
+ok(/\/live\/u\/p\/5\.ts/.test(await p.evaluate(() => decodeURIComponent(window.__tsurl))), 'canal 24 h Xtream abriu pelo .ts em ' + (Date.now() - t2) + ' ms, sem esperar o .m3u8');
+ok(await p.evaluate(() => window.__tscfg.stashInitialSize >= 262144), 'leitor .ts dos 24 h usa estoque inicial maior (menos engasgo)');
+ok((await banner()).hidden, 'sem mensagem na tela enquanto abre');
+await closeP(); await p.evaluate(() => { delete window.__tsurl; });
+await openCh('Globo Xtream'); await playing(1);
+ok(!(await p.evaluate(() => window.__tsurl)), 'canal comum Xtream continua abrindo pelo .m3u8 e toca (não passou pelo .ts)');
+await closeP();
 
 console.log('\n4) Canal fora do ar: nunca desiste e volta sozinho');
 reset(); ch.normal.down = true; await p.evaluate(() => { window.__rtMs = 500; window.__pml.length = 0; });

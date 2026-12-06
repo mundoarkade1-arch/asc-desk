@@ -390,7 +390,7 @@ function saveP(done){if(!cur||live())return;const d=V.duration||0,t=V.currentTim
 const HS={manifestLoadingTimeOut:8000,manifestLoadingMaxRetry:3,manifestLoadingRetryDelay:600,
  levelLoadingTimeOut:10000,levelLoadingMaxRetry:4,levelLoadingRetryDelay:600,
  fragLoadingTimeOut:15000,fragLoadingMaxRetry:6,fragLoadingRetryDelay:500,fragLoadingMaxRetryTimeout:8000,
- maxBufferHole:3,nudgeMaxRetry:12,liveSyncDurationCount:4};
+ maxBufferHole:3,nudgeMaxRetry:12,liveSyncDurationCount:4,maxBufferLength:30,maxMaxBufferLength:60,maxBufferSize:60e6};
 const HC=(lv,f,sl)=>Object.assign({xhrSetup:(x,u)=>{x.open('GET',PX(u,sl),true)},enableWorker:true,lowLatencyMode:false,startFragPrefetch:true,capLevelToPlayerSize:true,testBandwidth:false,progressive:false,
  capLevelOnFPSDrop:true,maxBufferLength:lv?15:30,maxMaxBufferLength:lv?30:60,maxBufferSize:lv?30e6:60e6,backBufferLength:lv?5:20,
  liveSyncDurationCount:lv?4:3,liveMaxLatencyDurationCount:lv?16:Infinity,maxBufferHole:1.2,nudgeMaxRetry:8,
@@ -422,7 +422,7 @@ function qualityMenu(){if(!hls)return;const levels=qualityLevels(hls);if(levels.
 const XL=/^(https?:\/\/[^/]+\/(?:live\/)?[^/]+\/[^/]+\/\d+)(\.m3u8|\.ts)?(\?.*)?$/i;
 let CAND=[],ci=0;
 const fmK=u=>{try{return new URL(u).host}catch{return''}};
-const cands=u=>{const m=u.match(XL);if(!m)return[u];const b=m[1],q=m[3]||'',a=[b+'.m3u8'+q,b+'.ts'+q],w=jg('asc_fu',{})[b]||jg('asc_fm',{})[fmK(u)]||(m[2]||'').slice(1).toLowerCase();return w=='ts'?a.reverse():a};
+const cands=u=>{const m=u.match(XL);if(!m)return[u];const b=m[1],q=m[3]||'',a=[b+'.m3u8'+q,b+'.ts'+q],w=jg('asc_fu',{})[b]||(SL?'ts':jg('asc_fm',{})[fmK(u)]||(m[2]||'').slice(1).toLowerCase()); /* 24 h / adulto: .ts primeiro (abre direto; o .m3u8 espera o servidor gerar trechos). Se o .ts falhar nesse canal, o app lembra */return w=='ts'?a.reverse():a};
 const nextCand=()=>{if(ci+1>=CAND.length)return false;ci++;spin(true);const g0=gen,u0=cur;/* espera 1,2 s: servidor com 1 conexão por login precisa soltar a antiga */setTimeout(()=>{if(g0!=gen||cur!=u0||P.hidden||dead)return;src(cur.u,0,1,false)},1200);return true};
 const M4='Este canal usa um formato que o app não consegue reproduzir neste computador (erro 4).',
  M3='Falha ao decodificar o vídeo deste canal (erro 3). O sinal deste canal pode estar com defeito ou usar um formato que este computador não suporta.',
@@ -463,7 +463,7 @@ function src(u,at,fresh,forceNat){const g=++gen;if(live())u=CAND[ci]||u;UP=false
  if(hls){hls.destroy();hls=null}mpOff();
  /* Fluxo MPEG-TS puro: o Chromium não toca .ts sozinho, então usamos o leitor mpegts.js */
  const tsGo=()=>{viaNat=true;ML().then(()=>{if(g!=gen)return;
-   if(window.mpegts&&mpegts.isSupported()){const p=mp=mpegts.createPlayer({type:'mpegts',isLive:true,url:/^https?:\/\//i.test(u)&&nat()?location.origin+PX(u,SL):u},{enableWorker:LS.asc_w=='1',enableStashBuffer:true,stashInitialSize:128,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true,autoCleanupMaxBackwardDuration:30,autoCleanupMinBackwardDuration:12});
+   if(window.mpegts&&mpegts.isSupported()){const p=mp=mpegts.createPlayer({type:'mpegts',isLive:true,url:/^https?:\/\//i.test(u)&&nat()?location.origin+PX(u,SL):u},{enableWorker:LS.asc_w=='1',enableStashBuffer:true,stashInitialSize:SL?524288:128,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true,autoCleanupMaxBackwardDuration:30,autoCleanupMinBackwardDuration:12});
     p.attachMediaElement(V);p.on(mpegts.Events.MEDIA_INFO,i=>{if(p==mp)MI=i});p.on(mpegts.Events.ERROR,(t,d,i)=>{if(p!=mp)return;const cd=t=='NetworkError'&&i&&i.code;if(!started&&[401,403,404,410].includes(cd)&&nextCand())return;
      if(V.error)return; /* o vídeo já está em erro: quem trata é o aviso do vídeo (evita reiniciar duas vezes) */
      dbg('Canal .ts: '+d+(cd?' (HTTP '+cd+')':'')+(i&&i.msg?' '+String(i.msg).slice(0,70):''));
@@ -505,11 +505,12 @@ function tick(){if(P.hidden||!cur||RB||rtT)return;if(UP&&V.paused)return;
  const t=V.currentTime,adv=Math.abs(t-lastT)>.25;lastT=t;
  if(!live()&&V.buffered.length){const be=V.buffered.end(V.buffered.length-1);if(be>lastBe+.25)stuck=0;lastBe=be}
  if(V.seeking||dr){stuck=0;return}
- if(adv&&V.readyState>=2){started=true;if(++okS>15)de=0;if(live()&&CAND.length>1){const e=/\.ts(\?|$)/i.test(CAND[ci]||'')?'ts':'m3u8',k=fmK(cur.u),o=jg('asc_fm',{});if(o[k]!=e){o[k]=e;try{LS.asc_fm=JSON.stringify(o)}catch{}}}stuck=0;rc=0;spin(false);if(live()){pmHide();if(rtN&&++rtOk>=15){rtN=0;rtOk=0}}return}
+ if(adv&&V.readyState>=2){started=true;if(++okS>15)de=0;if(live()&&CAND.length>1){const e=/\.ts(\?|$)/i.test(CAND[ci]||'')?'ts':'m3u8';
+  if(SL){const m=(CAND[ci]||'').match(XL);if(m){const o=jg('asc_fu',{});if(o[m[1]]!=e){o[m[1]]=e;const ks=Object.keys(o);if(ks.length>300)delete o[ks[0]];try{LS.asc_fu=JSON.stringify(o)}catch{}}}} /* 24 h: lembra o formato que abriu, canal por canal */
+  else{const k=fmK(cur.u),o=jg('asc_fm',{});if(o[k]!=e){o[k]=e;try{LS.asc_fm=JSON.stringify(o)}catch{}}}}stuck=0;rc=0;spin(false);if(live()){pmHide();if(rtN&&++rtOk>=15){rtN=0;rtOk=0}}return}
  stuck++;if(stuck>=2)spin(true);
  for(let i=0;i<V.buffered.length;i++){const s=V.buffered.start(i);if(s>t&&s-t<3){try{V.currentTime=s+.05}catch{}break}}
- if(live()&&!RB){if(started){if(stuck>=8)pmShow('down','Canal indisponível','Sem sinal. Tentando recuperar…')}
-  else if(stuck>=6)pmShow('wait',SL?'Preparando o canal…':'Abrindo o canal…',SL?'Canais 24 horas e adultos às vezes demoram um pouco para começar.':'Está demorando mais que o normal.')}
+ if(live()&&!RB&&started&&stuck>=8)pmShow('down','Canal indisponível','Sem sinal. Tentando recuperar…')
  if(stuck>=(started?(live()?(SL?20:14):25):(live()?12:20)))recover()}
 function recover(){if(P.hidden||!cur||rtT)return;const nw=Date.now();if(nw-rcAt<1000)return;rcAt=nw;stuck=0;const n=++rc;
  if(live()&&!started){if(n>=5)return giveUp(MO);spin(true);if(CAND.length>1)ci=(ci+1)%CAND.length;const g0=gen,u0=cur;gen++;if(hls){try{hls.destroy()}catch{}hls=null}mpOff();setTimeout(()=>{if(cur!=u0||P.hidden||dead)return;src(cur.u,0,1,CNAT&&!viaNat)},1200);return}
