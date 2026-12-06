@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
 const { Readable } = require('stream');
-const { open, toResponse, isPrivateIp } = require('../lib/proxy');
+const { open, toResponse, serve, isPrivateIp, SLOW_TIMEOUT } = require('../lib/proxy');
 
 function server(handler) {
   return new Promise((res) => { const s = http.createServer(handler).listen(0, '127.0.0.1', () => res(s)); });
@@ -112,4 +112,36 @@ test('serve: trecho cortado no meio e baixado de novo sem o player perceber', as
   assert.strictEqual(res.status, 200);
   assert.strictEqual((await res.arrayBuffer()).byteLength, 500000);
   srv.close();
+});
+
+test('canal lento (24 h / adulto): espera mais e repete uma vez quando o servidor nao responde a tempo', async () => {
+  assert.ok(SLOW_TIMEOUT > 15000, 'o modo lento espera mais que os 15 s do modo normal');
+  let hits = 0;
+  const s = await server((req, res) => {
+    hits++;
+    if (hits === 1) return; /* primeiro pedido: o servidor esta montando a fila e nao responde */
+    res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': '8' });
+    res.end('#EXTM3U\n');
+  });
+  const url = base(s) + '/x.m3u8';
+  /* canal comum: 1 pedido, nao respondeu -> 504 */
+  const n = await serve(url, {}, { allowPrivate: true, timeout: 300 }, Readable);
+  assert.strictEqual(n.status, 504);
+  assert.strictEqual(hits, 1);
+  /* canal lento: o app repete e consegue */
+  hits = 0;
+  const w = await serve(url, {}, { allowPrivate: true, timeout: 300, slow: true }, Readable);
+  assert.strictEqual(w.status, 200);
+  assert.strictEqual(await w.text(), '#EXTM3U\n');
+  assert.strictEqual(hits, 2);
+  s.closeAllConnections(); s.close();
+});
+
+test('canal lento: so repete uma vez (nao insiste sem fim em servidor que nao responde)', async () => {
+  let hits = 0;
+  const s = await server(() => { hits++; }); /* nunca responde */
+  const r = await serve(base(s) + '/x.m3u8', {}, { allowPrivate: true, timeout: 200, slow: true }, Readable);
+  assert.strictEqual(r.status, 504);
+  assert.strictEqual(hits, 2);
+  s.closeAllConnections(); s.close();
 });

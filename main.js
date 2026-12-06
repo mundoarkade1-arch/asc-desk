@@ -82,8 +82,10 @@ async function handleProtocol(request) {
     request.headers.forEach((v, k) => { hd[k] = v; });
     /* Imagens (capas e logos) usam conexões separadas e limitadas: não disputam banda nem conexões com o vídeo */
     const isImg = /image\//i.test(request.headers.get('accept') || '');
+    /* s=1: canal 24 h / adulto (servidor lento para comecar): o proxy espera mais pela resposta */
+    const slow = u.searchParams.get('s') === '1';
     try {
-      return await serve(target, hd, { signal: request.signal, image: isImg }, Readable);
+      return await serve(target, hd, { signal: request.signal, image: isImg, slow }, Readable);
     } catch {
       return new Response(null, { status: 502 });
     }

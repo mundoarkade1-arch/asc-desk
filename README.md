@@ -45,6 +45,14 @@ O workflow assina sozinho quando os dois existem. Nunca envie o `.pfx` ao reposi
 
 Listas M3U e Xtream (login), EPG, favoritos, continuar assistindo, controle parental, bloqueio por PIN, cofre criptografado (Windows DPAPI), vencimento com aviso, canais `.m3u8` e `.ts`, 4 cores de destaque discretas (azul-gelo por padrão).
 
+## Canais 24 horas, adultos e reconexão automática
+
+- **Canais 24 h e adultos** (nome ou categoria com "24h", "24 horas", "24/7", "loop", "maratona", ou conteúdo adulto) rodam em loop no servidor: um filme/episódio atrás do outro. Muitos só começam a transmitir depois do 1º pedido, então o app **espera mais** por eles (até 45 s por resposta, mais tentativas) e mostra "Preparando o canal…".
+- **Canal indisponível**: se o canal não responde, perde o sinal ou a transmissão termina (fim da fila), aparece um aviso no meio da tela, acima dos controles, e o app **tenta de novo sozinho, sem parar**, com espera crescente (2 → 20 s). Voltando o sinal, o aviso some. Sem internet, ele reconecta assim que a conexão volta.
+- Filmes e séries continuam como antes (param e explicam o erro).
+- **Informações do canal** (tecla `I`) mostra o perfil usado e quantas reconexões seguidas houve.
+- A posição do aviso é ajustável pela variável CSS `--pm-bottom` em `src/style.css`.
+
 ## Segurança
 
 - Dados sensíveis criptografados em AES-GCM; a chave fica protegida pelo Windows (DPAPI via `safeStorage`).
@@ -59,5 +67,6 @@ npm install
 npm start        # abre o app
 npm test         # testes do proxy
 npm run test:ui  # teste de interface (precisa do Playwright)
+npm run test:player  # player com vídeo HLS real e servidor falso (precisa do Playwright e do ffmpeg; ~2 min)
 npm run dist     # gera o instalador localmente em dist/
 ```

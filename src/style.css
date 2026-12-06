@@ -159,6 +159,10 @@ video{width:100%;height:100%;background:#000;object-fit:contain}
 #pf.on,#fit.on{color:var(--a1)}#pf.on svg{fill:currentColor}
 #sp{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:1}
 #sp svg{width:4em;height:4em;animation:rot .9s linear infinite!important;will-change:transform}@keyframes rot{to{transform:rotate(360deg)}}
+/* aviso do canal (indisponível / abrindo): no meio da tela, acima da barra de controles. Posição ajustável em --pm-bottom */
+#pm{position:absolute;left:50%;bottom:var(--pm-bottom,13.5em);transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:.8em;max-width:min(34em,88vw);padding:.7em 1.1em;background:rgba(26,34,48,.94);border:1px solid var(--ln2);border-radius:var(--rad);pointer-events:none}
+#pm svg.i{flex:none;width:1.5em;height:1.5em;color:var(--m)}#pm.down svg.i{color:var(--a1)}
+#pm b{display:block;font-weight:600}#pm small{display:block;color:var(--m);font-size:.86em}
 #sk{position:relative;height:1.6em;display:flex;align-items:center;cursor:pointer;touch-action:none}
 #tr{position:relative;width:100%;height:4px;border-radius:9px;background:rgba(255,255,255,.2);transition:height .15s}
 #sk:hover #tr,#sk:active #tr{height:6px}#tr i{position:absolute;left:0;top:0;height:100%;border-radius:9px;width:0}

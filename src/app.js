@@ -6,7 +6,7 @@ let DBP;const db=()=>DBP||(DBP=new Promise((res,rej)=>{const q=indexedDB.open('a
 const kv=async(m,k,v)=>{const d=await db();return new Promise((res,rej)=>{const o=d.transaction('k',m=='get'?'readonly':'readwrite').objectStore('k'),q=m=='get'?o.get(k):m=='del'?o.delete(k):o.put(v,k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})};
 /* fetch com limite de tempo, sem cookies e sem referer */
 /* No app (APK) toda rede passa pelo proxy nativo (/__p): streaming direto, sem bloqueio de CORS e sem a ponte pesada do plugin */
-const PX=u=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__p?u='+encodeURIComponent(u):u}catch{return u}};
+const PX=(u,sl)=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__p?u='+encodeURIComponent(u)+(sl?'&s=1':''):u}catch{return u}};
 /* Capas e logos passam pelo serviço de imagens do app: chegam reduzidas e ficam em cache no disco */
 const PI=(u,w)=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__i?u='+encodeURIComponent(u)+'&w='+w:u}catch{return u}};
 const tf=(u,ms=20000,ext)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);if(ext)ext.addEventListener('abort',()=>c.abort(),{once:true});return fetch(PX(u),{signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer'}).finally(()=>clearTimeout(t))};
@@ -366,25 +366,35 @@ const ADW=window.ascDesk,hasWfs=!!(ADW&&ADW.setFullscreen);let wfs=false;
 const fs=h=>{try{if(h){const e=document.documentElement;e.requestFullscreen&&e.requestFullscreen().catch(()=>{})}else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch{}};
 const bars=h=>{if(!IM){try{if(CP.StatusBar)h?CP.StatusBar.hide():CP.StatusBar.show()}catch{}return fs(h)}try{Promise.resolve(IM.set({on:h})).catch(()=>{})}catch{}};
 /* ---------- Player ---------- */
-let hls,cur,zap=[],ht,dr=0,lt=0,tsT=0,de=0,okS=0,dead=0,sw=0,rcAt=0,MI=null,BC=null;const P=$('#player'),sk=$('#sk');
+let hls,cur,zap=[],ht,dr=0,lt=0,tsT=0,de=0,okS=0,dead=0,sw=0,rcAt=0,MI=null,BC=null,SL=false,hSL=false,rtN=0,rtT=0,rtOk=0,rtU=null;const P=$('#player'),sk=$('#sk');
 const fmt=t=>{if(!isFinite(t))return'0:00';t=Math.floor(t);const h=Math.floor(t/3600),m=Math.floor(t%3600/60),q=String(t%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${q}`:`${m}:${q}`};
 const ic=(id,n)=>$(id).querySelector('use').setAttribute('href','#'+n);
 const live=()=>cur&&cur.t=='tv',spin=on=>$('#sp').hidden=!(on&&!dead);
+/* Canais 24 h e adultos: o servidor roda uma fila de arquivos em loop (um filme/episódio após o outro).
+   Muitos só montam a fila quando chega o 1º pedido (demoram para começar) e trocam de arquivo no meio da transmissão. */
+const LOOPRX=/(^|[^a-z0-9])(24 ?(h|hs|hr|hrs|horas?)|24[\/x -]?7|loop|maratona)($|[^a-z0-9])/;
+const loopCh=i=>!!i&&i.t=='tv'&&(!!i.ad||LOOPRX.test(nz((i.g||'')+' '+(i.n||''))));
 /* Últimos avisos de erro (aparecem em "Informações do canal") */
 const ELOG=[],elog=m=>{const l=ELOG[ELOG.length-1];if(l&&l.slice(l.indexOf('  ')+2)==m)return;ELOG.push(new Date().toLocaleTimeString('pt-BR')+'  '+m);if(ELOG.length>14)ELOG.shift()};
-let dgT=0;const dbg=m=>{elog(m);if(Date.now()-dgT<2500)return;dgT=Date.now();toast(m)};
+let dgT=0;const dbg=m=>{elog(m);if(live()&&!P.hidden)return; /* canal ao vivo: o aviso no meio da tela já informa; o detalhe fica em Informações do canal */
+ if(Date.now()-dgT<2500)return;dgT=Date.now();toast(m)};
 function ui(){P.classList.remove('h');clearTimeout(ht);ht=setTimeout(()=>!V.paused&&!dr&&P.classList.add('h'),3500)}
 function epgBar(){const E=$('#epg'),lv=live(),x=lv?epgOf(cur):null;$('#pe').textContent=cur.g||'';E.hidden=!lv;if(!lv)return;
  E.innerHTML=x?`<div class="n">Agora: ${esc(x.p.t)} <span style="font-weight:400">• ${hm(x.p.s)}–${hm(x.p.e)}</span></div><div class="bar"><i style="width:${Math.min(100,Math.max(0,(Date.now()-x.p.s)/(x.p.e-x.p.s)*100))}%"></i></div>`+(x.nx?`<div class="x">A seguir: ${esc(x.nx.t)} • ${hm(x.nx.s)}</div>`:''):'<div class="x">Programação indisponível</div>'}
 function saveP(done){if(!cur||live())return;const d=V.duration||0,t=V.currentTime;if(!isFinite(d)||!d)return;const p=ST.pos,o=p[cur.u];p[cur.u]={t,d,done:!!(done||t/d>=.92||(o&&typeof o=='object'&&o.done))};saveState()}
 /* Buffer sob medida: abre rápido (começa no 1º trecho) e guarda ~20-30s à frente para não travar */
-const HC=(lv,f)=>({xhrSetup:(x,u)=>{x.open('GET',PX(u),true)},enableWorker:true,lowLatencyMode:false,startFragPrefetch:true,capLevelToPlayerSize:true,testBandwidth:false,progressive:false,
+/* Perfil para canais 24 h / adultos: espera mais pelo servidor, tenta mais vezes e aceita emendas (troca de arquivo) maiores */
+const HS={manifestLoadingTimeOut:45000,manifestLoadingMaxRetry:6,manifestLoadingRetryDelay:2000,manifestLoadingMaxRetryTimeout:15000,
+ levelLoadingTimeOut:30000,levelLoadingMaxRetry:6,levelLoadingRetryDelay:1500,levelLoadingMaxRetryTimeout:15000,
+ fragLoadingTimeOut:30000,fragLoadingMaxRetry:8,fragLoadingRetryDelay:800,fragLoadingMaxRetryTimeout:10000,
+ maxBufferHole:3,nudgeMaxRetry:12,liveSyncDurationCount:5};
+const HC=(lv,f,sl)=>Object.assign({xhrSetup:(x,u)=>{x.open('GET',PX(u,sl),true)},enableWorker:true,lowLatencyMode:false,startFragPrefetch:true,capLevelToPlayerSize:true,testBandwidth:false,progressive:false,
  capLevelOnFPSDrop:true,maxBufferLength:lv?15:30,maxMaxBufferLength:lv?30:60,maxBufferSize:lv?30e6:60e6,backBufferLength:lv?5:20,
  liveSyncDurationCount:lv?4:3,liveMaxLatencyDurationCount:lv?16:Infinity,maxBufferHole:1.2,nudgeMaxRetry:8,
  manifestLoadingTimeOut:f?12000:15000,manifestLoadingMaxRetry:f?1:3,manifestLoadingRetryDelay:600,
  levelLoadingTimeOut:f?10000:12000,levelLoadingMaxRetry:f?2:4,levelLoadingRetryDelay:600,
  fragLoadingTimeOut:f?12000:20000,fragLoadingMaxRetry:f?3:6,fragLoadingRetryDelay:500,fragLoadingMaxRetryTimeout:8000,
- abrEwmaDefaultEstimate:3e6,abrBandWidthFactor:.8,abrBandWidthUpFactor:.6});
+ abrEwmaDefaultEstimate:3e6,abrBandWidthFactor:.8,abrBandWidthUpFactor:.6},sl?HS:{});
 let PLC;const pld=()=>PLC||(PLC=(()=>{const B=Hls.DefaultConfig.loader;return class extends B{load(c,g,cb){const ok=cb.onSuccess;
   super.load(c,g,Object.assign({},cb,{onSuccess:(r,st,x,n)=>{try{if(r&&n&&n.getResponseHeader){r.url=n.getResponseHeader('X-Final-Url')||c.url}}catch{}return ok(r,st,x,n)}}))}}})());
 let mp=null,MLP,RB=0,rbT=0,stl=0,stT=Date.now(),stA=[],FL={n:0,t:0,d:0,f:0,s:0,b:0};
@@ -416,7 +426,21 @@ const M4='Este canal usa um formato que o app não consegue reproduzir neste com
  MO='Não consegui abrir este canal. O servidor não respondeu ou o formato não é compatível.',
  CNAT=!!V.canPlayType('application/vnd.apple.mpegurl'); /* o Chromium do PC normalmente não toca HLS sozinho: só o hls.js toca */
 /* Para de tentar e avisa o motivo (antes ficava rodando a bolinha para sempre) */
-function giveUp(m){elog(m);dead=1;wdOff();gen++;if(hls){try{hls.destroy()}catch{}hls=null}mpOff();try{V.pause()}catch{}spin(false);UP=true;$('#pe').textContent=m;toast(m);ui()}
+/* ---------- Canal ao vivo nunca desiste ----------
+   Em vez de parar, derruba o leitor, avisa no meio da tela e tenta de novo com espera crescente (2 → 20 s, com sorteio para
+   não bater no servidor em ritmo fixo). A partir da 2ª tentativa alterna entre .m3u8 e .ts quando o canal tem as duas versões. */
+const PM=$('#pm'),RT=[2e3,4e3,8e3,15e3,2e4];let pmK='';
+const pmShow=(k,t,s)=>{const key=k+'|'+t+'|'+s;if(pmK==key)return;pmK=key;PM.className=k;$('#pmt').textContent=t;$('#pms').textContent=s||'';PM.querySelector('use').setAttribute('href',k=='down'?'#iwarn':'#iinfo');PM.hidden=false},
+ pmHide=()=>{pmK='';PM.hidden=true};
+const rtOff=()=>{clearTimeout(rtT);rtT=0};
+function rtRun(){rtT=0;if(!cur||cur!=rtU||P.hidden)return;de=0;sw=0;rc=0;stuck=0;started=false;tsT=0;dead=0;if(CAND.length>1&&rtN>1)ci=(ci+1)%CAND.length;src(cur.u,0,1,false);wdOn()}
+function reconnect(why,end){if(!cur||P.hidden||!live()||rtT)return;elog(why);
+ const n=++rtN,off=!navigator.onLine,ms=window.__rtMs||Math.round(RT[Math.min(n,RT.length)-1]*(.85+Math.random()*.3));rtOk=0;
+ gen++;wdOff();if(hls){try{hls.destroy()}catch{}hls=null}mpOff();
+ pmShow('down','Canal indisponível',off?'Sem internet. Vou tentar de novo assim que a conexão voltar.':end?'A transmissão terminou. Reabrindo o canal…':'Tentando reconectar… (tentativa '+n+')');
+ spin(true);rtU=cur;rtT=setTimeout(rtRun,ms)}
+/* Para de tentar e avisa o motivo (só filmes e séries: canal ao vivo nunca para, ver reconnect) */
+function giveUp(m){if(live()&&cur&&!P.hidden)return reconnect(m);elog(m);dead=1;wdOff();gen++;if(hls){try{hls.destroy()}catch{}hls=null}mpOff();try{V.pause()}catch{}spin(false);UP=true;$('#pe').textContent=m;toast(m);ui()}
 /* Erro de decodificação (código 3). Escada de tentativas, sem loop:
    hls.js: 1ª recupera · 2ª troca o codec de áudio · depois troca para a outra versão do canal (.ts ↔ .m3u8) · depois avisa.
    mpegts.js: 1ª reinicia o leitor · depois troca para a outra versão do canal · depois avisa.
@@ -431,12 +455,12 @@ function mediaFix(h){const n=++de,again=()=>setTimeout(()=>{if(!P.hidden&&cur&&!
  if(n>=3)return giveUp(M3);
  again()}
 function src(u,at,fresh,forceNat){const g=++gen;if(live())u=CAND[ci]||u;UP=false;viaNat=!!forceNat;
- const nativ=()=>{viaNat=true;V.src=PX(u);if(at>0)V.addEventListener('loadedmetadata',()=>{try{V.currentTime=at}catch{}},{once:true});V.play().catch(()=>{})};
- if(hls&&!fresh&&!forceNat&&hlsLv&&live()&&!(at>0)){try{hls.stopLoad();hls.loadSource(u);hls.startLoad(-1);return}catch{}}
+ const nativ=()=>{viaNat=true;V.src=PX(u,SL);if(at>0)V.addEventListener('loadedmetadata',()=>{try{V.currentTime=at}catch{}},{once:true});V.play().catch(()=>{})};
+ if(hls&&!fresh&&!forceNat&&hlsLv&&live()&&!(at>0)&&hSL===SL){ /* trocar de canal reaproveita o leitor, mas só com o mesmo perfil (comum / 24 h) */try{hls.stopLoad();hls.loadSource(u);hls.startLoad(-1);return}catch{}}
  if(hls){hls.destroy();hls=null}mpOff();
  /* Fluxo MPEG-TS puro: o Chromium não toca .ts sozinho, então usamos o leitor mpegts.js */
  const tsGo=()=>{viaNat=true;ML().then(()=>{if(g!=gen)return;
-   if(window.mpegts&&mpegts.isSupported()){const p=mp=mpegts.createPlayer({type:'mpegts',isLive:true,url:/^https?:\/\//i.test(u)&&nat()?location.origin+PX(u):u},{enableWorker:LS.asc_w=='1',enableStashBuffer:true,stashInitialSize:128,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true,autoCleanupMaxBackwardDuration:30,autoCleanupMinBackwardDuration:12});
+   if(window.mpegts&&mpegts.isSupported()){const p=mp=mpegts.createPlayer({type:'mpegts',isLive:true,url:/^https?:\/\//i.test(u)&&nat()?location.origin+PX(u,SL):u},{enableWorker:LS.asc_w=='1',enableStashBuffer:true,stashInitialSize:128,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true,autoCleanupMaxBackwardDuration:30,autoCleanupMinBackwardDuration:12});
     p.attachMediaElement(V);p.on(mpegts.Events.MEDIA_INFO,i=>{if(p==mp)MI=i});p.on(mpegts.Events.ERROR,(t,d,i)=>{if(p!=mp)return;const cd=t=='NetworkError'&&i&&i.code;if(!started&&[401,403,404,410].includes(cd)&&nextCand())return;
      if(V.error)return; /* o vídeo já está em erro: quem trata é o aviso do vídeo (evita reiniciar duas vezes) */
      dbg('Canal .ts: '+d+(cd?' (HTTP '+cd+')':'')+(i&&i.msg?' '+String(i.msg).slice(0,70):''));
@@ -449,7 +473,7 @@ function src(u,at,fresh,forceNat){const g=++gen;if(live())u=CAND[ci]||u;UP=false
   if(!window.Hls)dbg('hls.js não carregou');
   if(!forceNat&&window.Hls&&Hls.isSupported()&&!/\.(mp4|mkv|avi|mov)(\?|$)/i.test(u)){
    hlsLv=live();let LD={};try{if(nat())LD={loader:pld()}}catch{}
-   const h=hls=new Hls(Object.assign(HC(hlsLv,hlsLv&&!started&&CAND.length>1),LD,at>0?{startPosition:at}:{}));h.loadSource(u);h.attachMedia(V);
+   hSL=SL;const h=hls=new Hls(Object.assign(HC(hlsLv,hlsLv&&!started&&CAND.length>1&&!SL,SL),LD,at>0?{startPosition:at}:{}));h.loadSource(u);h.attachMedia(V);
     h.on(Hls.Events.MANIFEST_PARSED,()=>{qualityApply(h);V.play().catch(()=>{})});
    h.on(Hls.Events.BUFFER_CODECS,(_,d)=>{if(h==hls)BC=d});
    h.on(Hls.Events.FRAG_LOADED,(_,d)=>{try{if(h!=hls)return;const f=d.frag,st=(f&&f.stats)||d.stats,du=f&&f.duration;if(!st||!du||!st.loading||!st.loading.end)return;
@@ -465,29 +489,32 @@ function src(u,at,fresh,forceNat){const g=++gen;if(live())u=CAND[ci]||u;UP=false
      if(live()&&!CNAT)return giveUp(M4);nativ();return}
     spin(true);
     if(d.type=='mediaError')mediaFix(h);
+    else if(live())reconnect('Sem resposta do servidor'+sfx);
     else setTimeout(()=>{if(h==hls&&!P.hidden)h.startLoad(-1)},1500)})
   }else if(live()&&!CNAT)giveUp(M4);else nativ()})}
 /* Vigia: se a imagem parar, a bolinha fica girando e o app tenta voltar sozinho (ao vivo: sem desistir) */
 function wdOn(){wdOff();lastT=-1;lastBe=0;stuck=0;rc=0;started=false;wd=setInterval(tick,1000)}
 function wdOff(){clearInterval(wd);wd=null}
-function tick(){if(P.hidden||!cur||RB)return;if(UP&&V.paused)return;
+function tick(){if(P.hidden||!cur||RB||rtT)return;if(UP&&V.paused)return;
  if(V.paused)V.play().catch(()=>{});
  const t=V.currentTime,adv=Math.abs(t-lastT)>.25;lastT=t;
  if(!live()&&V.buffered.length){const be=V.buffered.end(V.buffered.length-1);if(be>lastBe+.25)stuck=0;lastBe=be}
  if(V.seeking||dr){stuck=0;return}
- if(adv&&V.readyState>=2){started=true;if(++okS>15)de=0;if(live()&&CAND.length>1){const e=/\.ts(\?|$)/i.test(CAND[ci]||'')?'ts':'m3u8',k=fmK(cur.u),o=jg('asc_fm',{});if(o[k]!=e){o[k]=e;try{LS.asc_fm=JSON.stringify(o)}catch{}}}stuck=0;rc=0;spin(false);return}
+ if(adv&&V.readyState>=2){started=true;if(++okS>15)de=0;if(live()&&CAND.length>1){const e=/\.ts(\?|$)/i.test(CAND[ci]||'')?'ts':'m3u8',k=fmK(cur.u),o=jg('asc_fm',{});if(o[k]!=e){o[k]=e;try{LS.asc_fm=JSON.stringify(o)}catch{}}}stuck=0;rc=0;spin(false);if(live()){pmHide();if(rtN&&++rtOk>=15){rtN=0;rtOk=0}}return}
  stuck++;if(stuck>=2)spin(true);
  for(let i=0;i<V.buffered.length;i++){const s=V.buffered.start(i);if(s>t&&s-t<3){try{V.currentTime=s+.05}catch{}break}}
- if(live()&&!started&&stuck==10)toast('Este canal está demorando para abrir…');
- if(stuck>=(started?(live()?14:25):(live()?12:20)))recover()}
-function recover(){if(P.hidden||!cur)return;const nw=Date.now();if(nw-rcAt<1000)return;rcAt=nw;stuck=0;const n=++rc;
+ if(live()&&!RB){if(started){if(stuck>=8)pmShow('down','Canal indisponível','Sem sinal. Tentando recuperar…')}
+  else if(stuck>=6)pmShow('wait',SL?'Preparando o canal…':'Abrindo o canal…',SL?'Canais 24 horas e adultos podem levar até 1 minuto para começar.':'Está demorando mais que o normal.')}
+ if(stuck>=(started?(live()?(SL?20:14):25):(live()?(SL?50:12):20)))recover()}
+function recover(){if(P.hidden||!cur||rtT)return;const nw=Date.now();if(nw-rcAt<1000)return;rcAt=nw;stuck=0;const n=++rc;
  if(live()&&!started){if(n>=5)return giveUp(MO);spin(true);if(CAND.length>1)ci=(ci+1)%CAND.length;const g0=gen,u0=cur;gen++;if(hls){try{hls.destroy()}catch{}hls=null}mpOff();setTimeout(()=>{if(cur!=u0||P.hidden||dead)return;src(cur.u,0,1,CNAT&&!viaNat)},1200);return}
  if(!live()&&n>6){wdOff();gen++;if(hls){hls.destroy();hls=null}spin(false);toast('Não foi possível reproduzir. O servidor pode estar fora do ar ou o formato não é compatível.');return}
+ if(live()&&n>=3)return reconnect('Sinal perdido');
  spin(true);
  if(hls&&n%3){if(n%3==1)hls.startLoad(-1);else hls.recoverMediaError();V.play().catch(()=>{});return}
  src(cur.u,live()?0:V.currentTime,1,viaNat&&live())}
-addEventListener('online',()=>{if(!P.hidden&&cur){rc=0;recover()}});
-function play(it,list,from){if(epgAbort){try{epgAbort.abort()}catch{}epgAbort=null}V.preload='auto';cur=it;stl=0;stT=Date.now();stA=[];FL={n:0,t:0,d:0,f:0,s:0,b:0};CAND=it.t=='tv'?cands(it.u):[it.u];ci=0;tsT=0;de=0;okS=0;dead=0;sw=0;MI=null;BC=null;zap=list&&list.length?list:[it];ori('landscape');bars(true);if(P.hidden)history.pushState({p:1},'');P.hidden=false;$('#quality').hidden=true;const tv=live();
+addEventListener('online',()=>{if(P.hidden||!cur)return;if(rtT){rtOff();rtT=setTimeout(rtRun,300);return}rc=0;recover()});
+function play(it,list,from){if(epgAbort){try{epgAbort.abort()}catch{}epgAbort=null}V.preload='auto';cur=it;rtOff();rtN=0;rtOk=0;pmHide();SL=loopCh(it);stl=0;stT=Date.now();stA=[];FL={n:0,t:0,d:0,f:0,s:0,b:0};CAND=it.t=='tv'?cands(it.u):[it.u];ci=0;tsT=0;de=0;okS=0;dead=0;sw=0;MI=null;BC=null;zap=list&&list.length?list:[it];ori('landscape');bars(true);if(P.hidden)history.pushState({p:1},'');P.hidden=false;$('#quality').hidden=true;const tv=live();
  $('#pt').textContent=it.n;ic('#pv',tv?'sprev':'rw10');ic('#nx',tv?'snext':'fw10');ic('#pp','pause');$('#lv').hidden=!tv;UP=false;$('#sk').hidden=tv;$('#tm').hidden=tv;
  $('#pr').style.width=$('#bf').style.width='0';$('#th').style.left='0';$('#t1').textContent=$('#t2').textContent='0:00';
  $('#pf').classList.toggle('on',S.fav.includes(favK(it)));spin(true);src(it.u);wdOn();epgBar();ui();
@@ -499,9 +526,9 @@ const tog=()=>V.paused?(UP=false,V.play().catch(()=>{})):(UP=true,V.pause());
 $('#pv').onclick=()=>step(-1);$('#nx').onclick=()=>step(1);$('#pp').onclick=tog;
 $('#pf').onclick=()=>$('#pf').classList.toggle('on',fav(favK(cur)));
 V.onplay=()=>{UP=false;ic('#pp','pause')};V.onpause=()=>{if(RB)return;UP=true;ic('#pp','play');ui()};
-V.onloadstart=()=>spin(true);V.onwaiting=()=>{spin(true);if(started&&live()){stl++;try{const b=V.buffered;stA.push(b.length?+(b.end(b.length-1)-V.currentTime).toFixed(1):0);if(stA.length>20)stA.shift()}catch{}}rbHit()};V.onplaying=V.oncanplay=()=>spin(false);
-V.onended=()=>{if(!live()){saveP(1);const i=zap.indexOf(cur);if(zap[i+1])play(zap[i+1],zap)}};
-V.onerror=()=>{if(P.hidden||!cur||dead)return;const e=V.error,c=e&&e.code,m=String(e&&e.message||'').replace(/\s+/g,' ').slice(0,70);
+V.onloadstart=()=>spin(true);V.onwaiting=()=>{spin(true);if(started&&live()){stl++;try{const b=V.buffered;stA.push(b.length?+(b.end(b.length-1)-V.currentTime).toFixed(1):0);if(stA.length>20)stA.shift()}catch{}}rbHit()};V.oncanplay=()=>spin(false);V.onplaying=()=>{spin(false);if(live()&&!RB&&!rtT)pmHide()}; /* a imagem voltou: o aviso some na hora, sem esperar o vigia */
+V.onended=()=>{if(!live()){saveP(1);const i=zap.indexOf(cur);if(zap[i+1])play(zap[i+1],zap)}else reconnect('A transmissão do canal terminou.',1)};
+V.onerror=()=>{if(P.hidden||!cur||dead||rtT)return;const e=V.error,c=e&&e.code,m=String(e&&e.message||'').replace(/\s+/g,' ').slice(0,70);
  dbg('Erro do vídeo (código '+c+(m?': '+m:'')+')');
  if(c==4&&!hls&&!mp){if(live()&&!started&&nextCand())return;return giveUp(M4)} /* formato não suportado: tentar de novo não resolve */
  if(c==3&&hls&&hls.recoverMediaError)return mediaFix(hls);
@@ -516,7 +543,7 @@ const seekTo=e=>{const r=sk.getBoundingClientRect(),f=Math.max(0,Math.min(1,(e.c
 sk.onpointerdown=e=>{dr=1;sk.setPointerCapture(e.pointerId);seekTo(e);ui()};
 sk.onpointermove=e=>{if(dr){seekTo(e);ui()}};
 sk.onpointerup=e=>{if(dr){const f=seekTo(e);dr=0;if(V.duration)V.currentTime=f*V.duration;ui()}};
-const close=pop=>{epgSoon(8000);if(hasWfs&&wfs)ADW.setFullscreen(false);saveP();wdOff();gen++;ori(S.dev=='tv'?'landscape':'portrait');bars(false);if(hls){hls.destroy();hls=null}mpOff();UP=true;V.pause();V.removeAttribute('src');V.load();P.hidden=true;spin(false);if(S.tab=='fav'||S.tab=='home')render();if(pop!==1&&history.state&&history.state.p)history.back()};
+const close=pop=>{epgSoon(8000);if(hasWfs&&wfs)ADW.setFullscreen(false);saveP();rtOff();pmHide();wdOff();gen++;ori(S.dev=='tv'?'landscape':'portrait');bars(false);if(hls){hls.destroy();hls=null}mpOff();UP=true;V.pause();V.removeAttribute('src');V.load();P.hidden=true;spin(false);if(S.tab=='fav'||S.tab=='home')render();if(pop!==1&&history.state&&history.state.p)history.back()};
 $('#bk').onclick=()=>close();
 const vol=$('#vol'),isFs=()=>hasWfs?wfs:document.fullscreenElement===P;
 $('#quality').onclick=qualityMenu;
@@ -549,7 +576,7 @@ async function infoSheet(){if(!cur)return;ui();
  let vc=(MI&&MI.videoCodec)||'?',ac=(MI&&MI.audioCodec)||'?';
  if(BC){vc=(BC.video&&(BC.video.levelCodec||BC.video.codec))||vc;ac=(BC.audio&&(BC.audio.levelCodec||BC.audio.codec))||ac}
  let gpu='';const mk=()=>[
-  'Canal: '+cur.n,'RESUMO: '+verdict(),'Leitor: '+rd,
+  'Canal: '+cur.n,'Perfil: '+(SL?'24 h / adulto (espera maior, reconecta sozinho)':'normal (reconecta sozinho)')+(rtN?' · reconexões seguidas: '+rtN:''),'RESUMO: '+verdict(),'Leitor: '+rd,
   'Endereço: '+((CAND[ci]||cur.u).match(/\.(m3u8|ts)(\?|$)/i)||[,'direto'])[1],
   'Vídeo: '+vc+(MI&&MI.profile?' · perfil '+MI.profile+(MI.level?' nível '+MI.level:''):'')+(MI&&MI.chromaFormat?' · '+MI.chromaFormat:''),
   'Áudio: '+ac,
