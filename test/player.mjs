@@ -182,6 +182,33 @@ await openCh('Globo Xtream'); await playing(1);
 ok(!(await p.evaluate(() => window.__tsurl)), 'canal comum Xtream continua abrindo pelo .m3u8 e toca (não passou pelo .ts)');
 await closeP();
 
+console.log('\n3f) Estabilizador de sinal (menos travadas)');
+const br = await p.evaluate(() => ({ cheio: bufRate(10, 4, true), ok: bufRate(5, 4, true), baixo: bufRate(3, 4, true), critico: bufRate(1, 4, true), atraso: bufRate(20, 4, true), hlsAlto: bufRate(20, 4, false) }));
+ok(br.cheio === 1 && br.ok === 1 && br.baixo === 0.97 && br.critico === 0.92, 'regra de velocidade: estoque ok → 1,00x; abaixo do alvo → 0,97x; muito baixo → 0,92x');
+ok(br.atraso === 1.05 && br.hlsAlto === 1, 'atraso acumulado no .ts → 1,05x; no HLS nunca acelera (mantém o estoque grande)');
+reset(); await openCh('Chaves 24h'); await playing(1);
+await sleep(1500);
+ok(await p.evaluate(() => V.playbackRate === 1), 'com estoque saudável, a velocidade fica em 1,00x');
+await p.evaluate(() => { TB = 100; }); await sleep(2200);
+ok(await p.evaluate(() => V.playbackRate === 0.92), 'estoque abaixo do alvo: o player desacelera para 0,92x em vez de deixar esvaziar e congelar');
+await p.evaluate(() => { TB = 1; }); await sleep(2200); /* o vídeo de teste tem só 10 s: alvo baixo para o estoque restante já bastar */
+ok(await p.evaluate(() => V.playbackRate === 1), 'estoque recuperado: volta a 1,00x sozinho');
+await p.evaluate(() => { LS.asc_stab = '0'; TB = 100; }); await sleep(2200);
+ok(await p.evaluate(() => V.playbackRate === 1), 'com o estabilizador desligado em Ajustes, a velocidade nunca muda');
+await p.evaluate(() => { LS.removeItem('asc_stab'); TB = 4; });
+await closeP();
+ok(await p.evaluate(() => V.playbackRate === 1), 'ao fechar o canal a velocidade volta a 1,00x');
+/* paradas repetidas: sobe o alvo e troca de formato uma vez (.ts -> .m3u8) e lembra */
+reset(); await p.evaluate(() => { localStorage.removeItem('asc_fu'); localStorage.removeItem('asc_fm'); delete window.__tsurl; });
+await openCh('Desenho 24h'); await p.waitForFunction(() => !!window.__tsurl, null, { timeout: 8000 });
+const sw = await p.evaluate(() => { started = true; const t0 = 1e12, r = [1, 2, 3, 4].map((i) => stallNote(t0 + i * 4000)); return { r, TB, ci, fu: localStorage.asc_fu || '' }; });
+ok(sw.TB >= 8, 'cada parada sobe o estoque-alvo (4 → ' + sw.TB + ' s)');
+ok(sw.r.join() === 'false,false,false,true' && sw.ci === 1, 'na 4ª parada em 90 s troca de .ts para .m3u8 (uma única vez)');
+ok(/"http:\/\/127\.0\.0\.1:\d+\/live\/u\/p\/5":"m3u8"/.test(sw.fu), 'e lembra: esse canal passa a abrir pelo .m3u8 nas próximas vezes');
+const dedupe = await p.evaluate(() => { SA = []; const t0 = 2e12; return [stallNote(t0), stallNote(t0 + 500), stallNote(t0 + 1000)].join(); });
+ok(dedupe === 'false,false,false' && await p.evaluate(() => SA.length === 1), 'várias "esperas" no mesmo engasgo contam como uma parada só');
+await closeP(); await p.evaluate(() => { localStorage.removeItem('asc_fu'); });
+
 console.log('\n4) Canal fora do ar: nunca desiste e volta sozinho');
 reset(); ch.normal.down = true; await p.evaluate(() => { window.__rtMs = 500; window.__pml.length = 0; });
 await openCh('Canal Normal'); await sleep(9000);

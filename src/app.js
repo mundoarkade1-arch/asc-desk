@@ -321,6 +321,7 @@ $('#cfg').onclick=()=>{const e=expAt(),d=e?daysTo(e):0,
   +T('a14','ipalette','Cor de destaque',ACN[ACC()])
   +T('a15','iscreen','Modo leve (PC fraco)',liteOn()?'Ligado':'Desligado')
   +T('a16','iscreen','Leitor .ts acelerado (teste)',LS.asc_w=='1'?'Ligado':'Desligado')
+  +T('a18','iscreen','Estabilizar sinal (menos travadas)',stabOn()?'Ligado':'Desligado')
   +(ADW&&ADW.setHwdec?T('a17','iscreen','Decodificação por hardware',LS.asc_nohw=='1'?'Desligada':'Automática'):'')
   +T('a5','ifolder','Canal do cliente',null)
   +T('a10','iscreen','Bloquear capturas',LS.asc_sc=='1'?'Ativado':'Desativado')
@@ -335,6 +336,7 @@ $('#cfg').onclick=()=>{const e=expAt(),d=e?daysTo(e):0,
  $('#a13').onclick=async()=>{const v=await ver();toast(v?'ASC DESK '+v.name+' (código '+v.code+')':'Versão indisponível.',1)};
  $('#a14').onclick=accSheet;
  $('#a15').onclick=()=>{LS.asc_lite=liteOn()?'0':'1';liteApply();$('#sheet').hidden=true;toast(liteOn()?'Modo leve ligado: menos animações e efeitos.':'Modo leve desligado.',1)};
+$('#a18').onclick=()=>{LS.asc_stab=stabOn()?'0':'1';$('#sheet').hidden=true;toast(stabOn()?'Estabilizador ligado: o app guarda mais vídeo para não travar.':'Estabilizador desligado.',1)};
  $('#a16').onclick=()=>{LS.asc_w=LS.asc_w=='1'?'0':'1';$('#sheet').hidden=true;toast(LS.asc_w=='1'?'Leitor .ts acelerado ligado (vale no próximo canal). Se der problema, desligue aqui.':'Leitor .ts acelerado desligado.',1)};
  if($('#a17'))arm('#a17',()=>{LS.asc_nohw=LS.asc_nohw=='1'?'0':'1';ADW.setHwdec(LS.asc_nohw!='1')}); /* reinicia o app para valer */
  $('#a5').onclick=pickCC;
@@ -369,7 +371,7 @@ const ADW=window.ascDesk,hasWfs=!!(ADW&&ADW.setFullscreen);let wfs=false;
 const fs=h=>{try{if(h){const e=document.documentElement;e.requestFullscreen&&e.requestFullscreen().catch(()=>{})}else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch{}};
 const bars=h=>{if(!IM){try{if(CP.StatusBar)h?CP.StatusBar.hide():CP.StatusBar.show()}catch{}return fs(h)}try{Promise.resolve(IM.set({on:h})).catch(()=>{})}catch{}};
 /* ---------- Player ---------- */
-let nT=0,hls,cur,zap=[],ht,dr=0,lt=0,tsT=0,de=0,okS=0,dead=0,sw=0,rcAt=0,MI=null,BC=null,SL=false,hSL=false,rtN=0,rtT=0,rtOk=0,rtU=null;const P=$('#player'),sk=$('#sk');
+let TB=4,SA=[],SH=[],wt=0,sw2=0,nT=0,hls,cur,zap=[],ht,dr=0,lt=0,tsT=0,de=0,okS=0,dead=0,sw=0,rcAt=0,MI=null,BC=null,SL=false,hSL=false,rtN=0,rtT=0,rtOk=0,rtU=null;const P=$('#player'),sk=$('#sk');
 const fmt=t=>{if(!isFinite(t))return'0:00';t=Math.floor(t);const h=Math.floor(t/3600),m=Math.floor(t%3600/60),q=String(t%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${q}`:`${m}:${q}`};
 const ic=(id,n)=>$(id).querySelector('use').setAttribute('href','#'+n);
 const live=()=>cur&&cur.t=='tv',spin=on=>$('#sp').hidden=!(on&&!dead);
@@ -403,10 +405,23 @@ let PLC;const pld=()=>PLC||(PLC=(()=>{const B=Hls.DefaultConfig.loader;return cl
 let mp=null,MLP,RB=0,rbT=0,stl=0,stT=Date.now(),stA=[],FL={n:0,t:0,d:0,f:0,s:0,b:0};
 /* Canal .ts ao vivo: quando a imagem para por falta de dados, o Chromium volta a tocar com 1 ou 2 quadros e para de novo (engasgo em série).
    Aqui o vídeo espera juntar ~3 s e só então volta (no máximo 10 s de espera). */
+/* ---------- Estoque de vídeo adaptativo (menos travadas) ----------
+   Num canal ao vivo o vídeo chega "na hora": qualquer oscilação da internet ou do servidor esvazia o estoque e a imagem congela.
+   Aqui o app mede quantos segundos tem guardados à frente (ahead) e, se estiver abaixo do alvo (TB), toca um pouco mais devagar
+   (0,92x a 0,97x, sem mudar a voz) para reconstruir o estoque SEM parar a imagem. Cada parada sobe o alvo (4 → 12 s). */
+const stabOn=()=>LS.asc_stab!='0';
+const bufRate=(a,t,up)=>a<t*.6?.92:a<t?.97:(up&&a>Math.max(12,t*2.5))?1.05:1; /* 1,05x só no .ts, para encurtar atraso acumulado */
+const ahead=()=>{const b=V.buffered;return b.length?b.end(b.length-1)-V.currentTime:0};
+const rateOff=()=>{try{if(V.playbackRate!=1)V.playbackRate=1}catch{}};
+/* Registra uma parada. Se um canal com .ts e .m3u8 parar 4 vezes em 90 s, troca de formato (e lembra, canal por canal). */
+function stallNote(now=Date.now()){if(!live()||!started)return false;
+ const l=SA[SA.length-1];if(l&&now-l<3000)return false;SA.push(now);while(SA.length&&now-SA[0]>9e4)SA.shift();
+ SH.push(now);if(SH.length>40)SH.shift();if(stabOn())TB=Math.min(12,TB+1);
+ if(SA.length>=4&&CAND.length>1&&!sw2){sw2=1;SA=[];elog('Muitas paradas em 90 s: trocando de formato (.ts ↔ .m3u8)');switchCand();return true}return false}
 function rbOff(){clearInterval(rbT);rbT=0;RB=0}
 function rbHit(){if(!mp||!started||!live()||RB||dead||P.hidden||UP)return;RB=Date.now();try{V.pause()}catch{}clearInterval(rbT);
  rbT=setInterval(()=>{if(!RB||!mp||P.hidden||!cur||dead){rbOff();return}const b=V.buffered,ah=b.length?b.end(b.length-1)-V.currentTime:0;
-  if(ah>=3||Date.now()-RB>10000){rbOff();V.play().catch(()=>{})}},250)}
+  if(ah>=Math.max(3,TB*.75)||Date.now()-RB>Math.max(10000,TB*1500)){rbOff();V.play().catch(()=>{})}},250)}
 const TSU=/\.ts(\?|$)/i,mpOff=()=>{rbOff();if(mp){try{mp.destroy()}catch{}mp=null}},
 ML=()=>window.mpegts?Promise.resolve():(MLP=MLP||new Promise(r=>{const s=document.createElement('script');s.src='vendor/mpegts.min.js';s.onload=s.onerror=()=>r();document.head.append(s)}));
 let viaNat=false,hlsLv=false,HLP,gen=0,wd=null,lastT=-1,lastBe=0,stuck=0,rc=0,started=false,UP=false;
@@ -439,7 +454,7 @@ const rtOff=()=>{clearTimeout(rtT);rtT=0};
 function rtRun(){rtT=0;if(!cur||cur!=rtU||P.hidden)return;de=0;sw=0;rc=0;stuck=0;started=false;tsT=0;nT=0;dead=0;if(CAND.length>1&&rtN>1)ci=(ci+1)%CAND.length;src(cur.u,0,1,false);wdOn()}
 function reconnect(why,end){if(!cur||P.hidden||!live()||rtT)return;elog(why);
  const n=++rtN,off=!navigator.onLine,ms=window.__rtMs||Math.round(RT[Math.min(n,RT.length)-1]*(.85+Math.random()*.3));rtOk=0;
- gen++;wdOff();if(hls){try{hls.destroy()}catch{}hls=null}mpOff();
+ gen++;wdOff();rateOff();if(hls){try{hls.destroy()}catch{}hls=null}mpOff();
  pmShow('down','Canal indisponível',off?'Sem internet. Vou tentar de novo assim que a conexão voltar.':end?'A transmissão terminou. Reabrindo o canal…':'Tentando reconectar… (tentativa '+n+')');
  spin(true);rtU=cur;rtT=setTimeout(rtRun,ms)}
 /* Para de tentar e avisa o motivo (só filmes e séries: canal ao vivo nunca para, ver reconnect) */
@@ -507,7 +522,8 @@ function tick(){if(P.hidden||!cur||RB||rtT)return;if(UP&&V.paused)return;
  if(V.seeking||dr){stuck=0;return}
  if(adv&&V.readyState>=2){started=true;if(++okS>15)de=0;if(live()&&CAND.length>1){const e=/\.ts(\?|$)/i.test(CAND[ci]||'')?'ts':'m3u8';
   if(SL){const m=(CAND[ci]||'').match(XL);if(m){const o=jg('asc_fu',{});if(o[m[1]]!=e){o[m[1]]=e;const ks=Object.keys(o);if(ks.length>300)delete o[ks[0]];try{LS.asc_fu=JSON.stringify(o)}catch{}}}} /* 24 h: lembra o formato que abriu, canal por canal */
-  else{const k=fmK(cur.u),o=jg('asc_fm',{});if(o[k]!=e){o[k]=e;try{LS.asc_fm=JSON.stringify(o)}catch{}}}}stuck=0;rc=0;spin(false);if(live()){pmHide();if(rtN&&++rtOk>=15){rtN=0;rtOk=0}}return}
+  else{const k=fmK(cur.u),o=jg('asc_fm',{});if(o[k]!=e){o[k]=e;try{LS.asc_fm=JSON.stringify(o)}catch{}}}}stuck=0;rc=0;spin(false);if(live()){pmHide();if(rtN&&++rtOk>=15){rtN=0;rtOk=0}
+  if(stabOn()&&(mp||SL)&&!RB&&!V.paused){const r=bufRate(ahead(),TB,!!mp);if(V.playbackRate!=r)V.playbackRate=r}else rateOff()}return}
  stuck++;if(stuck>=2)spin(true);
  for(let i=0;i<V.buffered.length;i++){const s=V.buffered.start(i);if(s>t&&s-t<3){try{V.currentTime=s+.05}catch{}break}}
  if(live()&&!RB&&started&&stuck>=8)pmShow('down','Canal indisponível','Sem sinal. Tentando recuperar…')
@@ -520,7 +536,7 @@ function recover(){if(P.hidden||!cur||rtT)return;const nw=Date.now();if(nw-rcAt<
  if(hls&&n%3){if(n%3==1)hls.startLoad(-1);else hls.recoverMediaError();V.play().catch(()=>{});return}
  src(cur.u,live()?0:V.currentTime,1,viaNat&&live())}
 addEventListener('online',()=>{if(P.hidden||!cur)return;if(rtT){rtOff();rtT=setTimeout(rtRun,300);return}rc=0;recover()});
-function play(it,list,from){if(epgAbort){try{epgAbort.abort()}catch{}epgAbort=null}V.preload='auto';cur=it;rtOff();rtN=0;rtOk=0;pmHide();SL=loopCh(it);stl=0;stT=Date.now();stA=[];FL={n:0,t:0,d:0,f:0,s:0,b:0};CAND=it.t=='tv'?cands(it.u):[it.u];ci=0;tsT=0;nT=0;de=0;okS=0;dead=0;sw=0;MI=null;BC=null;zap=list&&list.length?list:[it];ori('landscape');bars(true);if(P.hidden)history.pushState({p:1},'');P.hidden=false;$('#quality').hidden=true;const tv=live();
+function play(it,list,from){if(epgAbort){try{epgAbort.abort()}catch{}epgAbort=null}V.preload='auto';cur=it;rtOff();rtN=0;rtOk=0;pmHide();SL=loopCh(it);TB=4;SA=[];SH=[];wt=0;sw2=0;rateOff();stl=0;stT=Date.now();stA=[];FL={n:0,t:0,d:0,f:0,s:0,b:0};CAND=it.t=='tv'?cands(it.u):[it.u];ci=0;tsT=0;nT=0;de=0;okS=0;dead=0;sw=0;MI=null;BC=null;zap=list&&list.length?list:[it];ori('landscape');bars(true);if(P.hidden)history.pushState({p:1},'');P.hidden=false;$('#quality').hidden=true;const tv=live();
  $('#pt').textContent=it.n;ic('#pv',tv?'sprev':'rw10');ic('#nx',tv?'snext':'fw10');ic('#pp','pause');$('#lv').hidden=!tv;UP=false;$('#sk').hidden=tv;$('#tm').hidden=tv;
  $('#pr').style.width=$('#bf').style.width='0';$('#th').style.left='0';$('#t1').textContent=$('#t2').textContent='0:00';
  $('#pf').classList.toggle('on',S.fav.includes(favK(it)));spin(true);src(it.u);wdOn();epgBar();ui();
@@ -532,7 +548,7 @@ const tog=()=>V.paused?(UP=false,V.play().catch(()=>{})):(UP=true,V.pause());
 $('#pv').onclick=()=>step(-1);$('#nx').onclick=()=>step(1);$('#pp').onclick=tog;
 $('#pf').onclick=()=>$('#pf').classList.toggle('on',fav(favK(cur)));
 V.onplay=()=>{UP=false;ic('#pp','pause')};V.onpause=()=>{if(RB)return;UP=true;ic('#pp','play');ui()};
-V.onloadstart=()=>spin(true);V.onwaiting=()=>{spin(true);if(started&&live()){stl++;try{const b=V.buffered;stA.push(b.length?+(b.end(b.length-1)-V.currentTime).toFixed(1):0);if(stA.length>20)stA.shift()}catch{}}rbHit()};V.oncanplay=()=>spin(false);V.onplaying=()=>{spin(false);if(live()&&!RB&&!rtT)pmHide()}; /* a imagem voltou: o aviso some na hora, sem esperar o vigia */
+V.onloadstart=()=>spin(true);V.onwaiting=()=>{spin(true);if(started&&live()){stl++;stallNote();wt=wt||Date.now();try{const b=V.buffered;stA.push(b.length?+(b.end(b.length-1)-V.currentTime).toFixed(1):0);if(stA.length>20)stA.shift()}catch{}}rbHit()};V.oncanplay=()=>spin(false);V.onplaying=()=>{spin(false);if(wt){const d=Date.now()-wt;wt=0;if(d>150)SH.push(-d);if(SH.length>40)SH.shift()}if(live()&&!RB&&!rtT)pmHide()}; /* a imagem voltou: o aviso some na hora, sem esperar o vigia */
 V.onended=()=>{if(!live()){saveP(1);const i=zap.indexOf(cur);if(zap[i+1])play(zap[i+1],zap)}else reconnect('A transmissão do canal terminou.',1)};
 V.onerror=()=>{if(P.hidden||!cur||dead||rtT)return;const e=V.error,c=e&&e.code,m=String(e&&e.message||'').replace(/\s+/g,' ').slice(0,70);
  dbg('Erro do vídeo (código '+c+(m?': '+m:'')+')');
@@ -549,7 +565,7 @@ const seekTo=e=>{const r=sk.getBoundingClientRect(),f=Math.max(0,Math.min(1,(e.c
 sk.onpointerdown=e=>{dr=1;sk.setPointerCapture(e.pointerId);seekTo(e);ui()};
 sk.onpointermove=e=>{if(dr){seekTo(e);ui()}};
 sk.onpointerup=e=>{if(dr){const f=seekTo(e);dr=0;if(V.duration)V.currentTime=f*V.duration;ui()}};
-const close=pop=>{epgSoon(8000);if(hasWfs&&wfs)ADW.setFullscreen(false);saveP();rtOff();pmHide();wdOff();gen++;ori(S.dev=='tv'?'landscape':'portrait');bars(false);if(hls){hls.destroy();hls=null}mpOff();UP=true;V.pause();V.removeAttribute('src');V.load();P.hidden=true;spin(false);if(S.tab=='fav'||S.tab=='home')render();if(pop!==1&&history.state&&history.state.p)history.back()};
+const close=pop=>{epgSoon(8000);if(hasWfs&&wfs)ADW.setFullscreen(false);saveP();rtOff();pmHide();rateOff();wdOff();gen++;ori(S.dev=='tv'?'landscape':'portrait');bars(false);if(hls){hls.destroy();hls=null}mpOff();UP=true;V.pause();V.removeAttribute('src');V.load();P.hidden=true;spin(false);if(S.tab=='fav'||S.tab=='home')render();if(pop!==1&&history.state&&history.state.p)history.back()};
 $('#bk').onclick=()=>close();
 const vol=$('#vol'),isFs=()=>hasWfs?wfs:document.fullscreenElement===P;
 $('#quality').onclick=qualityMenu;
@@ -587,6 +603,8 @@ async function infoSheet(){if(!cur)return;ui();
   'Vídeo: '+vc+(MI&&MI.profile?' · perfil '+MI.profile+(MI.level?' nível '+MI.level:''):'')+(MI&&MI.chromaFormat?' · '+MI.chromaFormat:''),
   'Áudio: '+ac,
   'Trechos: '+(FL.n?FL.n+' · cada um tem '+(FL.d/FL.n).toFixed(1)+' s e baixa em '+(FL.t/FL.n).toFixed(1)+' s (1º byte em '+(FL.f/FL.n).toFixed(1)+' s) · lentos '+FL.s+' · '+(FL.b*8/Math.max(1,FL.d)/1e6).toFixed(1)+' Mbps':'(sem dados)'),
+  'Estabilizador: '+(stabOn()?'ligado':'desligado')+' · estoque-alvo '+TB+' s · velocidade '+V.playbackRate.toFixed(2)+'x · guardado agora '+ahead().toFixed(1)+' s',
+  'Paradas nesta sessão: '+SH.filter(x=>x>0).length+(SH.some(x=>x<0)?' · maior '+(Math.max(...SH.filter(x=>x<0).map(x=>-x))/1000).toFixed(1)+' s · total '+(SH.filter(x=>x<0).reduce((a,b)=>a-b,0)/1000).toFixed(1)+' s':''),
   'Imagem: '+(V.videoWidth||'?')+'x'+(V.videoHeight||'?')+(MI&&MI.fps?' · '+(+MI.fps).toFixed(1)+' fps':''),
   'Quadros: '+(q.totalVideoFrames||0)+' · perdidos '+(q.droppedVideoFrames||0)+' · corrompidos '+(q.corruptedVideoFrames||0),
   'Este PC toca: H.264 '+sup('video/mp4; codecs="avc1.64001f"')+' · H.265 '+sup('video/mp4; codecs="hvc1.1.6.L93.B0"')+' · AC3 '+sup('audio/mp4; codecs="ac-3"')+' · EAC3 '+sup('audio/mp4; codecs="ec-3"'),
