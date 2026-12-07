@@ -87,6 +87,16 @@ await p.goto(base + '/index.html'); await p.waitForTimeout(1200);
 ok(await p.isVisible('#add'), 'abre direto na tela de entrada (sem escolha de dispositivo)');
 ok((await p.evaluate(() => typeof window.Capacitor.isNativePlatform())) === 'boolean' && await p.evaluate(() => document.body.className) === 'pc', 'modo desktop ativo');
 await p.screenshot({ path: OUT + '/1-entrada.png' });
+{ /* ordem das categorias: do dia > abertos > ... > 24 h > adultos (lista de entrada bagunçada de propósito) */
+  const cats = ['Canais | Adultos XXX', 'Canais | Infantil', 'Canais | 24 Horas', 'Canais | Filmes e Séries', 'Canais | Música', 'Canais | Notícias', 'Canais | Esportes',
+    'Canais | Abertos', 'Canais | Regionais', 'Lutas do Dia', 'Canal do Cliente', 'Jogos do Dia', 'Canais | Documentários', 'Canais | Cultura'];
+  const out = await p.evaluate((c) => { const a = []; c.forEach((g, k) => { a.push({ g, n: 'x' + k, u: 'u' + k }, { g, n: 'y' + k, u: 'v' + k }); }); a.splice(3, 0, { g: c[5], n: 'z', u: 'z' }); /* categoria "intercalada" */
+    return sortCats(a, 'tv').map((i) => i.g).filter((g, k, r) => g !== r[k - 1]); }, cats);
+  ok(JSON.stringify(out) === JSON.stringify(['Jogos do Dia', 'Canal do Cliente', 'Lutas do Dia', 'Canais | Abertos', 'Canais | Regionais', 'Canais | Notícias', 'Canais | Esportes',
+    'Canais | Filmes e Séries', 'Canais | Documentários', 'Canais | Infantil', 'Canais | Música', 'Canais | Cultura', 'Canais | 24 Horas', 'Canais | Adultos XXX']), 'canais: do dia, abertos, regionais... 24 h e adultos por último (categoria intercalada fica junta)');
+  const v = await p.evaluate(() => sortCats([{ g: 'Terror' }, { g: 'Adultos' }, { g: 'Netflix' }, { g: 'Ação' }, { g: 'Lançamentos' }, { g: 'Infantil' }, { g: 'Atualizações do Dia' }], 'movie').map((i) => i.g));
+  ok(JSON.stringify(v) === JSON.stringify(['Atualizações do Dia', 'Lançamentos', 'Netflix', 'Terror', 'Ação', 'Infantil', 'Adultos']), 'filmes/séries: novidades, lançamentos, streamings, gêneros, infantil e adultos no fim');
+}
 await p.fill('#xs', `127.0.0.1:${ip}`); await p.fill('#xu', 'joao'); await p.fill('#xp', '123'); await p.click('#xg');
 await p.waitForSelector('#app:not([hidden])', { timeout: 8000 });
 ok(hits.some((h) => h === '/get.php'), 'login Xtream tentou get.php (m3u8 deu 404, caiu para ts)');

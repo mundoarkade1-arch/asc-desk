@@ -45,6 +45,15 @@ O workflow assina sozinho quando os dois existem. Nunca envie o `.pfx` ao reposi
 
 Listas M3U e Xtream (login), EPG, favoritos, continuar assistindo, controle parental, bloqueio por PIN, cofre criptografado (Windows DPAPI), vencimento com aviso, canais `.m3u8` e `.ts`, 4 cores de destaque discretas (champanhe por padrão).
 
+## Ordem das categorias
+
+Ao carregar a lista, o app põe as categorias na ordem que os apps de IPTV costumam usar (e a mesma ordem vale em **Todas as categorias** e no seletor):
+
+- **Canais:** Jogos do dia → Canal do cliente → Lutas do dia → Eventos/PPV → Abertos → Regionais → Notícias → Esportes → Filmes e séries → Variedades → Documentários → Infantil → Música → Cultura → Religiosos → Internacionais → Rádios → demais → **24 horas** → **Adultos** (por último).
+- **Filmes e séries:** Atualizações do dia → Lançamentos → Em alta → Streamings (Netflix, Disney+, HBO Max, Prime...) → Nacionais → Novelas → gêneros (Ação, Comédia, Terror...) → Animes/Doramas → Infantil → Clássicos → Documentários → Religiosos → **Adultos** (por último).
+
+Dentro de cada categoria a ordem da lista é mantida. Para mudar, edite os números das tabelas `RK_TV` e `RK_VOD` em `src/app.js` (menor = aparece antes).
+
 ## Canais 24 horas, adultos e reconexão automática
 
 - **Canais 24 h e adultos** (nome ou categoria com "24h", "24 horas", "24/7", "loop", "maratona", ou conteúdo adulto) rodam em loop no servidor. Eles abrem pelo **`.ts` primeiro** (sinal direto, começa em poucos segundos; o `.m3u8` espera o servidor gerar trechos) e o app lembra, canal por canal, qual formato abriu. Têm estoque de vídeo maior para engasgar menos e toleram melhor a troca de um arquivo para o próximo. Canais comuns não mudam.

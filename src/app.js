@@ -84,6 +84,53 @@ const kind=i=>{const u=i.u.split('?')[0].toLowerCase(),g=i.g.toLowerCase();
 const title=n=>n.replace(/\s*[-–]?\s*(S|T)\d{1,2}\s?E\d{1,3}.*$|\s*[-–]?\s*\d{1,2}x\d{2,3}.*$/i,'').trim()||n;
 const ADG=/(^|[^a-z0-9])(adult[oa]?s?|xxx|porn[oa]?|erotic[oa]s?|sex|sexy|hentai|playboy|18 ?\+|\+ ?18|18plus)($|[^a-z0-9])/,ADN=/(^|[^a-z0-9])(xxx|playboy|sextreme|penthouse|brazzers|hustler|porn[oa]?|hentai|sexy ?hot|\+ ?18|18 ?\+)($|[^a-z0-9])/;
 const adCat=g=>ADG.test(nz(g||'')),adItem=i=>adCat(i.g)||ADN.test(nz(i.n||''));
+/* ---------- Ordem das categorias ----------
+   Como as listas IPTV costumam organizar (e como o cliente pediu): primeiro o que é do dia (jogos, lutas, canal do cliente),
+   depois abertos, regionais, notícias, esportes, filmes e séries, variedades, documentários, infantil, música, cultura...,
+   no fim os canais 24 h e, por último, os adultos. Número menor = aparece antes. Dentro de cada categoria a ordem da lista é mantida.
+   Para mudar a ordem, mexa só nos números desta tabela. */
+const RK_TV=[
+ [10,/(jogos?|partidas?|rodadas?)/],
+ [10,/(futebol|agenda)/,/(dia|hoje|agora|ao vivo|agenda)/],
+ [11,/cliente/],
+ [12,/(^|[^a-z])(lutas?|ufc|boxe|mma|combates?)($|[^a-z])/],
+ [13,/(eventos?|ppv|pay ?per ?view|premiere|campeonatos?|libertadores|copa( |$))/],
+ [95,L24],
+ [20,/(abert[oa]s?|tv aberta|^globo|^record|^sbt|^band($|[^a-z])|redetv)/],
+ [25,/(regiona|afiliad|estadua|locais|local($|[^a-z])|nordeste|sudeste|centro ?-?oeste)/],
+ [30,/(noticia|jornalismo|news)/],
+ [35,/(esporte|sport|futebol|espn)/],
+ [40,/(filme|cine|telecine|serie|movie|(^|[^a-z])(hbo|tnt)($|[^a-z])|megapix)/],
+ [45,/(variedade|entretenimento|geral|novela|reality|humor|comedia)/],
+ [50,/(document|natureza|discovery|historia|ciencia)/],
+ [55,/(infantil|kids|crianca|desenho|cartoon|animac)/],
+ [60,/(musica|music|clipe)/],
+ [65,/(cultura|educa|(^|[^a-z])arte|tv publica)/],
+ [70,/(relig|gospel|catolic|evangel|igreja)/],
+ [75,/(internacional|portugal|(^|[^a-z])(eua|usa)($|[^a-z])|latino|espanhol|ingles|mundo|world|exterior)/],
+ [80,/(radio|radios)/]
+],RK_VOD=[
+ [10,/(atualiza|novidade|adicionad|recente|do dia|novos)/],
+ [12,/(lancament|estreia|em cartaz)/],
+ [14,/(top ?[0-9]*|populares|mais vist|em alta|destaque|recomend)/],
+ [20,/(netflix|disney|hbo|(^|[^a-z])max($|[^a-z])|prime video|amazon|apple|paramount|globoplay|(^|[^a-z])star ?\+|discovery|hulu|peacock|crunchyroll|telecine|looke|univer|marvel|dc ?comics)/],
+ [25,/(nacionais|brasileir|dublad)/],
+ [30,/novela/],
+ [60,/(anime|doram|k-?drama|asiatic)/],
+ [62,/(infantil|desenho|kids|animac|cartoon)/],
+ [65,/(classic|antigo|retro)/],
+ [70,/document/],
+ [75,/(relig|gospel)/],
+ [95,L24]
+];
+function catRank(g,t){const n=nz(g||'');
+ if(adCat(g))return 99;
+ if(t=='tv'&&LS.asc_cc&&LS.asc_cc!='auto'&&LS.asc_cc==g)return 11; /* categoria escolhida em Ajustes > Canal do cliente */
+ for(const[r,a,b]of(t=='tv'?RK_TV:RK_VOD))if(a.test(n)&&(!b||b.test(n)))return r;
+ return t=='tv'?85:50}
+/* ordena por rank; categorias iguais ficam juntas, na ordem em que apareceram na lista */
+function sortCats(a,t){const rk=new Map(),first=new Map();a.forEach(i=>{if(!first.has(i.g)){first.set(i.g,first.size);rk.set(i.g,catRank(i.g,t))}});
+ return a.sort((x,y)=>rk.get(x.g)-rk.get(y.g)||first.get(x.g)-first.get(y.g))}
 const AT=/([\w-]+)="([^"]*)"/g,AK={'tvg-logo':'l','group-title':'g','tvg-id':'id','tvg-name':'tn','tvg-plot':'p','plot':'p2','tvg-description':'p3','description':'p4'};
 async function parse(t){const out=[],tvg=(t.slice(0,2000).match(/(?:url-tvg|x-tvg-url)="([^",]+)/i)||[])[1],L=t.length;let cur=null,pos=0,cnt=0,yT=performance.now();
  while(pos<L){let e=t.indexOf('\n',pos);if(e<0)e=L;const ln=t.slice(pos,e).trim();pos=e+1;
@@ -107,7 +154,7 @@ function putParsed(id,out,tvg){if(out.length>5e5)return;kv('del','pi:'+id).catch
   try{await delParsed(id);const n=Math.ceil(out.length/PN);
    for(let k=0;k<n;k++){if(!P.hidden||CL().id!=id)return;await kv('put','pc:'+id+':'+k,await cEnc(JSON.stringify(out.slice(k*PN,(k+1)*PN))));await sleep(40)}
    await kv('put','ph:'+id,await cEnc(JSON.stringify({v:PV,t:tvg||'',n,c:out.length})))}catch{}},window.__cacheMs||8000)}
-function finish(out){S.items=out;S.by={tv:[],movie:[],series:[]};for(const i of out)S.by[i.t].push(i);S.hasE=0;S._sg=null;S.cat='Todos';S.tab='home';S.epg={};S.al={};XS=null;show('app');nav();render();
+function finish(out){S.items=out;S.by={tv:[],movie:[],series:[]};for(const i of out)S.by[i.t].push(i);for(const t in S.by)sortCats(S.by[t],t);S.hasE=0;S._sg=null;S.cat='Todos';S.tab='home';S.epg={};S.al={};XS=null;show('app');nav();render();
  epgBoot();setTimeout(acct,3000);expSync()}
 async function useList(text,meta,cached){
  if(text.length>LMAX){$('#st').textContent='Lista grande demais (máximo de cerca de 250 MB).';return false}
