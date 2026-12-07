@@ -56,7 +56,7 @@ async function wipeAll(){try{const N=plug('Secure');N&&nat()&&await tmo(N.reset(
  try{await new Promise(r=>{const q=indexedDB.deleteDatabase('asc');q.onsuccess=q.onerror=q.onblocked=()=>r()})}catch{}
  try{LS.clear();sessionStorage.clear()}catch{}
  location.reload()}
-const ACN={r:'Laranja',v:'Lavanda',g:'Verde-água',o:'Areia'},ACC=()=>ACN[LS.asc_ac]?LS.asc_ac:'r';
+const ACN={r:'Champanhe',v:'Lavanda',g:'Verde-água',o:'Rosé'},ACC=()=>ACN[LS.asc_ac]?LS.asc_ac:'r';
 const accApply=()=>document.documentElement.dataset.ac=ACC();accApply();
 /* Modo leve: sem animações e sombras pesadas. Liga sozinho em PC com 4 núcleos ou menos / 4 GB ou menos, e dá para mudar em Ajustes */
 const liteOn=()=>LS.asc_lite=='1'||(LS.asc_lite!='0'&&((navigator.hardwareConcurrency||8)<=4||(navigator.deviceMemory||8)<=4));
