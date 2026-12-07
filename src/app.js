@@ -6,7 +6,10 @@ let DBP;const db=()=>DBP||(DBP=new Promise((res,rej)=>{const q=indexedDB.open('a
 const kv=async(m,k,v)=>{const d=await db();return new Promise((res,rej)=>{const o=d.transaction('k',m=='get'?'readonly':'readwrite').objectStore('k'),q=m=='get'?o.get(k):m=='del'?o.delete(k):o.put(v,k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})};
 /* fetch com limite de tempo, sem cookies e sem referer */
 /* No app (APK) toda rede passa pelo proxy nativo (/__p): streaming direto, sem bloqueio de CORS e sem a ponte pesada do plugin */
-const PX=(u,sl)=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__p?u='+encodeURIComponent(u)+(sl?'&s=1':''):u}catch{return u}};
+/* CT: "número do canal aberto". Todo pedido de vídeo leva esse número (c=). Quando abre outro canal, o app (main.js) fecha na hora
+   TUDO que ainda estava aberto do canal anterior: assim o servidor (que muitas vezes só aceita 1 ou 2 conexões por login) nunca fica com conexão velha pendurada. */
+let CT=0;const newCT=()=>CT=Math.max(CT+1,Date.now());
+const PX=(u,sl,v)=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__p?u='+encodeURIComponent(u)+(sl?'&s=1':'')+(v?'&c='+CT:''):u}catch{return u}};
 /* Capas e logos passam pelo serviço de imagens do app: chegam reduzidas e ficam em cache no disco */
 const PI=(u,w)=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__i?u='+encodeURIComponent(u)+'&w='+w:u}catch{return u}};
 const tf=(u,ms=20000,ext)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);if(ext)ext.addEventListener('abort',()=>c.abort(),{once:true});return fetch(PX(u),{signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer'}).finally(()=>clearTimeout(t))};
@@ -53,7 +56,7 @@ async function wipeAll(){try{const N=plug('Secure');N&&nat()&&await tmo(N.reset(
  try{await new Promise(r=>{const q=indexedDB.deleteDatabase('asc');q.onsuccess=q.onerror=q.onblocked=()=>r()})}catch{}
  try{LS.clear();sessionStorage.clear()}catch{}
  location.reload()}
-const ACN={r:'Azul-gelo',v:'Lavanda',g:'Verde-água',o:'Areia'},ACC=()=>ACN[LS.asc_ac]?LS.asc_ac:'r';
+const ACN={r:'Laranja',v:'Lavanda',g:'Verde-água',o:'Areia'},ACC=()=>ACN[LS.asc_ac]?LS.asc_ac:'r';
 const accApply=()=>document.documentElement.dataset.ac=ACC();accApply();
 /* Modo leve: sem animações e sombras pesadas. Liga sozinho em PC com 4 núcleos ou menos / 4 GB ou menos, e dá para mudar em Ajustes */
 const liteOn=()=>LS.asc_lite=='1'||(LS.asc_lite!='0'&&((navigator.hardwareConcurrency||8)<=4||(navigator.deviceMemory||8)<=4));
@@ -130,7 +133,8 @@ async function epgGet(id){try{const b=await kv('get','epg:'+id),t=b&&await cDec(
 function epgBoot(){const e=epgUrl();epgWant=0;if(!e)return;epgWant=1;const id=CL().id;
  epgGet(id).then(c=>{if(c&&CL().id==id){S.epg=c.E;S.al=c.al||{};S.hasE=Object.keys(c.E).length?1:0;epgWant=0;fillNow();return}epgSoon(window.__epgMs||20000)})}
 function epgSoon(ms){if(!epgWant||epgTmr)return;epgTmr=setTimeout(()=>{epgTmr=0;if(!epgWant)return;if(!P.hidden||document.hidden)return epgSoon(10000);const u=epgUrl();u?loadEPG(u):epgWant=0},ms)}
-async function loadEPG(url,manual){const ab=epgAbort=new AbortController();try{const r=await tf(url,6e4,ab.signal);if(!r.ok)throw 0;
+async function loadEPG(url,manual){const H=document.documentElement;H.classList.add('epgld');try{return await loadEPG0(url,manual)}finally{H.classList.remove('epgld');if(!P.hidden&&cur&&live())epgBar()}}
+async function loadEPG0(url,manual){const ab=epgAbort=new AbortController();try{const r=await tf(url,6e4,ab.signal);if(!r.ok)throw 0;
   /* Lê o guia aos pedaços (sem carregar o arquivo inteiro na memória) e guarda só os canais que existem na sua lista */
   let body=r.body;if(/\.gz(\?|$)/i.test(url)&&window.DecompressionStream)body=body.pipeThrough(new DecompressionStream('gzip'));
   const rd=body.pipeThrough(new TextDecoderStream()).getReader();
@@ -170,14 +174,24 @@ function view(){const q=sq();
  let a=S.by[S.tab]||[];
  if(q)a=a.filter(i=>i.k.includes(q)&&hidA(i));else{if(S.cat!='Todos')a=a.filter(i=>i.g==S.cat);a=a.filter(vis)}
  if(S.tab=='series')a=(q||S.cat!='Todos')?grp(a):sgrp().filter(vis);return a}
-const card=(i,k,r)=>`<div class="card ${i.t=='tv'?'tv':''}" tabindex="0" data-i="${k}"${r?` data-r="${r}"`:''}><div class="im"><span class="pi">${esc(i.n[0]||'?')}</span>${i.l?`<img loading="lazy" decoding="async" alt="" src="${esc(PI(i.l,i.t=='tv'?200:320))}">`:''}</div><b>${esc(i.n)}</b>${i.t=='tv'?'<small class="now"></small>':''}</div>`;
+/* ---------- Skeletons (blocos que brilham enquanto algo carrega) ---------- */
+const skCard=tv=>`<div class="card sk${tv?' tv':''}" aria-hidden="true"><div class="im"></div><i class="sk-l w80"></i>${tv?'<i class="sk-l w50"></i>':''}</div>`;
+const skCards=(n,tv)=>Array.from({length:n},()=>skCard(tv)).join('');
+const skRail=(tv,n=8)=>`<section class="sec sks" aria-hidden="true"><div class="sx"><i class="sk-l w20 big"></i></div><div class="rw"><div class="rail">${skCards(n,tv)}</div></div></section>`;
+const skHome=()=>`<section class="rc sk" aria-hidden="true"><i class="sk-l w40 big"></i><i class="sk-l w60"></i><i class="sk-l w20 btn"></i></section>`+skRail(0)+skRail(1)+skRail(0);
+/* mostra o esqueleto da tela atual (início ou lista) */
+function skShow(){const ih=S.tab=='home'&&!sq();G.hidden=ih;$('#main').classList.toggle('hm',ih);$('#home').hidden=!ih;$('#more').classList.remove('mr');
+ if(ih)$('#home').innerHTML=skHome();else{G.innerHTML=skCards(S.tab=='tv'?12:14,S.tab=='tv')}}
+/* imagem da capa: o brilho do skeleton some quando ela chega (ou quando falha) */
+['load','error'].forEach(ev=>document.addEventListener(ev,e=>{const t=e.target;if(t&&t.tagName=='IMG'&&t.parentElement&&t.parentElement.classList.contains('ld'))t.parentElement.classList.remove('ld')},true));
+const card=(i,k,r)=>`<div class="card ${i.t=='tv'?'tv':''}" tabindex="0" data-i="${k}"${r?` data-r="${r}"`:''}><div class="im${i.l?' ld':''}"><span class="pi">${esc(i.n[0]||'?')}</span>${i.l?`<img loading="lazy" decoding="async" alt="" src="${esc(PI(i.l,i.t=='tv'?200:320))}">`:''}</div><b>${esc(i.n)}</b>${i.t=='tv'?'<small class="now"></small>':''}</div>`;
 const itemOf=c=>c.dataset.r?(S.rails[c.dataset.r]||[])[c.dataset.i]:S.view[c.dataset.i];
 function nav(){document.querySelectorAll('nav [data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t==S.tab));
  const dd=S.tab=='tv'||S.tab=='movie'||S.tab=='series';$('#catb').hidden=!dd;$('#cl').textContent=S.cat=='Todos'?'Todas as categorias':S.cat}
-function render(){S.view=view();S.pos=0;G.innerHTML='';$('#main').scrollTop=0;
+function render(){S.view=view();S.pos=0;G.innerHTML='';$('#more').classList.remove('mr');$('#main').scrollTop=0;
  const ih=S.tab=='home'&&!sq();G.hidden=ih;$('#main').classList.toggle('hm',ih);$('#home').hidden=!ih;if(ih)return home();
  if(!S.view.length)G.innerHTML='<div class="empty">Nada por aqui ainda.</div>';else more()}
-function more(){if(S.pos>=S.view.length)return;const e=Math.min(S.pos+(liteOn()?30:60),S.view.length);let h='';for(let k=S.pos;k<e;k++)h+=card(S.view[k],k);S.pos=e;const n0=G.children.length;G.insertAdjacentHTML('beforeend',h);fillNow(n0)}
+function more(){if(S.pos>=S.view.length)return;const e=Math.min(S.pos+(liteOn()?30:60),S.view.length);let h='';for(let k=S.pos;k<e;k++)h+=card(S.view[k],k);S.pos=e;const n0=G.children.length;G.insertAdjacentHTML('beforeend',h);fillNow(n0);$('#more').classList.toggle('mr',S.pos<S.view.length)}
 new IntersectionObserver(e=>e[0].isIntersecting&&more(),{rootMargin:'600px'}).observe($('#more'));
 
 /* ---------- Início: favoritos, ao vivo, filmes e séries ---------- */
@@ -238,8 +252,9 @@ H.onclick=e=>{if(S.rc&&S.rc.hold&&!e.target.closest('#rc'))rcHold(false);
  const c=e.target.closest('.card');if(c){const l=S.rails[c.dataset.r]||[];openIt(l[c.dataset.i],l)}};
 H.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.classList.contains('card'))e.target.click()});
 
-document.querySelectorAll('nav [data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.cat='Todos';nav();render()});
-let qt;$('#q').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>{S.q=e.target.value;render()},250)};
+document.querySelectorAll('nav [data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.cat='Todos';nav();
+ if(S.items.length>3000){skShow();requestAnimationFrame(()=>setTimeout(render,0))}else render()}); /* lista enorme: o esqueleto aparece enquanto a lista é montada */
+let qt;$('#q').oninput=e=>{clearTimeout(qt);if(nz(e.target.value.trim()).length>=2)skShow();qt=setTimeout(()=>{S.q=e.target.value;render()},250)};
 /* Clicou em qualquer coisa fora dos resultados da busca: apaga o texto da busca (evita aparecer "nada encontrado" por causa de uma busca esquecida) */
 document.addEventListener('click',e=>{if(!S.q&&!$('#q').value)return;if(e.target.closest('#grid,#q,#sheet,#player,#lock,#tip,#toast,#blk'))return;
  clearTimeout(qt);S.q='';$('#q').value='';if(!e.target.closest('nav [data-t],[data-go]'))render()},true);
@@ -266,8 +281,8 @@ async function meta(it,isS){const A=xapi();if(!A)return;
  try{if(!isS){const id=(it.u.match(/\/movie\/[^/]+\/[^/]+\/(\d+)/)||[])[1];if(!id)return;const i=(await(await tf(A+'&action=get_vod_info&vod_id='+id)).json()).info||{};
    return{p:i.plot||i.description,m:[i.genre,(i.releasedate||'').slice(0,4),i.duration,i.rating&&'★ '+i.rating].filter(Boolean).join(' • ')}}
   const x=(await gs()).get(nz(it.n));return x&&{p:x.plot,m:[x.genre,(x.releaseDate||x.release_date||'').slice(0,4),x.rating&&'★ '+x.rating].filter(Boolean).join(' • ')}}catch{}}
-const hdr=it=>`<div class="dt">${it.l?`<img src="${esc(PI(it.l,320))}" alt="">`:''}<div><b>${esc(it.n)}</b><small style="display:block;color:var(--m)">${esc(it.g)}</small><small id="my" style="color:var(--m)"></small><p class="sy" id="sy">${esc(it.p||'Sem sinopse disponível.')}</p></div></div>`;
-async function fillMeta(it,s){const x=await meta(it,s);if(x&&$('#sy')){if(x.p)$('#sy').textContent=x.p;if(x.m)$('#my').textContent=x.m}}
+const hdr=it=>`<div class="dt">${it.l?`<img src="${esc(PI(it.l,320))}" alt="">`:''}<div><b>${esc(it.n)}</b><small style="display:block;color:var(--m)">${esc(it.g)}</small><small id="my" style="color:var(--m)">${!it.p&&xapi()?'<i class="sk-l w40"></i>':''}</small><p class="sy" id="sy">${!it.p&&xapi()?'<i class="sk-l w100"></i><i class="sk-l w100"></i><i class="sk-l w60"></i>':esc(it.p||'Sem sinopse disponível.')}</p></div></div>`;
+async function fillMeta(it,s){const x=await meta(it,s);if(!$('#sy'))return;$('#sy').textContent=(x&&x.p)||it.p||'Sem sinopse disponível.';$('#my').textContent=(x&&x.m)||''}
 /* progresso: asc_pos[u]={t,d,done}; asc_last[serie]=url do ultimo episodio visto */
 const favK=it=>it.t=='series'?'S:'+(it.eps?it.n:title(it.n)):it.u;
 const prog=u=>{const p=ST.pos[u];return typeof p=='number'?{t:p,d:0}:p||null};
@@ -374,7 +389,7 @@ const bars=h=>{if(!IM){try{if(CP.StatusBar)h?CP.StatusBar.hide():CP.StatusBar.sh
 let TB=4,SA=[],SH=[],wt=0,sw2=0,nT=0,hls,cur,zap=[],ht,dr=0,lt=0,tsT=0,de=0,okS=0,dead=0,sw=0,rcAt=0,MI=null,BC=null,SL=false,hSL=false,rtN=0,rtT=0,rtOk=0,rtU=null;const P=$('#player'),sk=$('#sk');
 const fmt=t=>{if(!isFinite(t))return'0:00';t=Math.floor(t);const h=Math.floor(t/3600),m=Math.floor(t%3600/60),q=String(t%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${q}`:`${m}:${q}`};
 const ic=(id,n)=>$(id).querySelector('use').setAttribute('href','#'+n);
-const live=()=>cur&&cur.t=='tv',spin=on=>$('#sp').hidden=!(on&&!dead);
+const live=()=>cur&&cur.t=='tv',spin=on=>{const v=!!on&&!dead;$('#sp').hidden=!v;P.classList.toggle('ld',v&&!started)}; /* ld: esqueleto da imagem enquanto o canal/filme ainda nao abriu */
 /* Canais 24 h e adultos: o servidor roda uma fila de arquivos em loop (um filme/episódio após o outro).
    Muitos só montam a fila quando chega o 1º pedido (demoram para começar) e trocam de arquivo no meio da transmissão. */
 const LOOPRX=/(^|[^a-z0-9])(24 ?(h|hs|hr|hrs|horas?)|24[\/x -]?7|loop|maratona)($|[^a-z0-9])/;
@@ -385,7 +400,7 @@ let dgT=0;const dbg=m=>{elog(m);if(live()&&!P.hidden)return; /* canal ao vivo: o
  if(Date.now()-dgT<2500)return;dgT=Date.now();toast(m)};
 function ui(){P.classList.remove('h');clearTimeout(ht);ht=setTimeout(()=>!V.paused&&!dr&&P.classList.add('h'),3500)}
 function epgBar(){const E=$('#epg'),lv=live(),x=lv?epgOf(cur):null;$('#pe').textContent=cur.g||'';E.hidden=!lv;if(!lv)return;
- E.innerHTML=x?`<div class="n">Agora: ${esc(x.p.t)} <span style="font-weight:400">• ${hm(x.p.s)}–${hm(x.p.e)}</span></div><div class="bar"><i style="width:${Math.min(100,Math.max(0,(Date.now()-x.p.s)/(x.p.e-x.p.s)*100))}%"></i></div>`+(x.nx?`<div class="x">A seguir: ${esc(x.nx.t)} • ${hm(x.nx.s)}</div>`:''):'<div class="x">Programação indisponível</div>'}
+ E.innerHTML=x?`<div class="n">Agora: ${esc(x.p.t)} <span style="font-weight:400">• ${hm(x.p.s)}–${hm(x.p.e)}</span></div><div class="bar"><i style="width:${Math.min(100,Math.max(0,(Date.now()-x.p.s)/(x.p.e-x.p.s)*100))}%"></i></div>`+(x.nx?`<div class="x">A seguir: ${esc(x.nx.t)} • ${hm(x.nx.s)}</div>`:''):document.documentElement.classList.contains('epgld')?'<i class="sk-l w60"></i><i class="sk-l w30"></i>':'<div class="x">Programação indisponível</div>'}
 function saveP(done){if(!cur||live())return;const d=V.duration||0,t=V.currentTime;if(!isFinite(d)||!d)return;const p=ST.pos,o=p[cur.u];p[cur.u]={t,d,done:!!(done||t/d>=.92||(o&&typeof o=='object'&&o.done))};saveState()}
 /* Buffer sob medida: abre rápido (começa no 1º trecho) e guarda ~20-30s à frente para não travar */
 /* Perfil para canais 24 h / adultos: abre rápido como os outros e aceita melhor as emendas (troca de arquivo) */
@@ -393,7 +408,7 @@ const HS={manifestLoadingTimeOut:8000,manifestLoadingMaxRetry:3,manifestLoadingR
  levelLoadingTimeOut:10000,levelLoadingMaxRetry:4,levelLoadingRetryDelay:600,
  fragLoadingTimeOut:15000,fragLoadingMaxRetry:6,fragLoadingRetryDelay:500,fragLoadingMaxRetryTimeout:8000,
  maxBufferHole:3,nudgeMaxRetry:12,liveSyncDurationCount:4,maxBufferLength:30,maxMaxBufferLength:60,maxBufferSize:60e6};
-const HC=(lv,f,sl)=>Object.assign({xhrSetup:(x,u)=>{x.open('GET',PX(u,sl),true)},enableWorker:true,lowLatencyMode:false,startFragPrefetch:true,capLevelToPlayerSize:true,testBandwidth:false,progressive:false,
+const HC=(lv,f,sl)=>Object.assign({xhrSetup:(x,u)=>{x.open('GET',PX(u,sl,1),true)},enableWorker:true,lowLatencyMode:false,startFragPrefetch:true,capLevelToPlayerSize:true,testBandwidth:false,progressive:false,
  capLevelOnFPSDrop:true,maxBufferLength:lv?15:30,maxMaxBufferLength:lv?30:60,maxBufferSize:lv?30e6:60e6,backBufferLength:lv?5:20,
  liveSyncDurationCount:lv?4:3,liveMaxLatencyDurationCount:lv?16:Infinity,maxBufferHole:1.2,nudgeMaxRetry:8,
  manifestLoadingTimeOut:f?12000:15000,manifestLoadingMaxRetry:f?1:3,manifestLoadingRetryDelay:600,
@@ -473,12 +488,11 @@ function mediaFix(h){const n=++de,again=()=>setTimeout(()=>{if(!P.hidden&&cur&&!
  if(n>=3)return giveUp(M3);
  again()}
 function src(u,at,fresh,forceNat){const g=++gen;if(live())u=CAND[ci]||u;UP=false;viaNat=!!forceNat;
- const nativ=()=>{viaNat=true;V.src=PX(u,SL);if(at>0)V.addEventListener('loadedmetadata',()=>{try{V.currentTime=at}catch{}},{once:true});V.play().catch(()=>{})};
- if(hls&&!fresh&&!forceNat&&hlsLv&&live()&&!(at>0)&&hSL===SL){ /* trocar de canal reaproveita o leitor, mas só com o mesmo perfil (comum / 24 h) */try{hls.stopLoad();hls.loadSource(u);hls.startLoad(-1);return}catch{}}
+ const nativ=()=>{viaNat=true;V.src=PX(u,SL,1);if(at>0)V.addEventListener('loadedmetadata',()=>{try{V.currentTime=at}catch{}},{once:true});V.play().catch(()=>{})};
  if(hls){hls.destroy();hls=null}mpOff();
  /* Fluxo MPEG-TS puro: o Chromium não toca .ts sozinho, então usamos o leitor mpegts.js */
  const tsGo=()=>{viaNat=true;ML().then(()=>{if(g!=gen)return;
-   if(window.mpegts&&mpegts.isSupported()){const p=mp=mpegts.createPlayer({type:'mpegts',isLive:true,url:/^https?:\/\//i.test(u)&&nat()?location.origin+PX(u,SL):u},{enableWorker:LS.asc_w=='1',enableStashBuffer:true,stashInitialSize:SL?524288:128,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true,autoCleanupMaxBackwardDuration:30,autoCleanupMinBackwardDuration:12});
+   if(window.mpegts&&mpegts.isSupported()){const p=mp=mpegts.createPlayer({type:'mpegts',isLive:true,url:/^https?:\/\//i.test(u)&&nat()?location.origin+PX(u,SL,1):u},{enableWorker:LS.asc_w=='1',enableStashBuffer:true,stashInitialSize:SL?524288:128,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true,autoCleanupMaxBackwardDuration:30,autoCleanupMinBackwardDuration:12});
     p.attachMediaElement(V);p.on(mpegts.Events.MEDIA_INFO,i=>{if(p==mp)MI=i});p.on(mpegts.Events.ERROR,(t,d,i)=>{if(p!=mp)return;const cd=t=='NetworkError'&&i&&i.code;if(!started&&[401,403,404,410].includes(cd)&&nextCand())return;
      if(V.error)return; /* o vídeo já está em erro: quem trata é o aviso do vídeo (evita reiniciar duas vezes) */
      dbg('Canal .ts: '+d+(cd?' (HTTP '+cd+')':'')+(i&&i.msg?' '+String(i.msg).slice(0,70):''));
@@ -536,14 +550,23 @@ function recover(){if(P.hidden||!cur||rtT)return;const nw=Date.now();if(nw-rcAt<
  if(hls&&n%3){if(n%3==1)hls.startLoad(-1);else hls.recoverMediaError();V.play().catch(()=>{});return}
  src(cur.u,live()?0:V.currentTime,1,viaNat&&live())}
 addEventListener('online',()=>{if(P.hidden||!cur)return;if(rtT){rtOff();rtT=setTimeout(rtRun,300);return}rc=0;recover()});
-function play(it,list,from){if(epgAbort){try{epgAbort.abort()}catch{}epgAbort=null}V.preload='auto';cur=it;rtOff();rtN=0;rtOk=0;pmHide();SL=loopCh(it);TB=4;SA=[];SH=[];wt=0;sw2=0;rateOff();stl=0;stT=Date.now();stA=[];FL={n:0,t:0,d:0,f:0,s:0,b:0};CAND=it.t=='tv'?cands(it.u):[it.u];ci=0;tsT=0;nT=0;de=0;okS=0;dead=0;sw=0;MI=null;BC=null;zap=list&&list.length?list:[it];ori('landscape');bars(true);if(P.hidden)history.pushState({p:1},'');P.hidden=false;$('#quality').hidden=true;const tv=live();
+function play(it,list,from){clearTimeout(zapT);zapT=0;newCT();if(epgAbort){try{epgAbort.abort()}catch{}epgAbort=null}V.preload='auto';cur=it;rtOff();rtN=0;rtOk=0;pmHide();SL=loopCh(it);TB=4;SA=[];SH=[];wt=0;sw2=0;rateOff();stl=0;stT=Date.now();stA=[];FL={n:0,t:0,d:0,f:0,s:0,b:0};CAND=it.t=='tv'?cands(it.u):[it.u];ci=0;tsT=0;nT=0;de=0;okS=0;dead=0;sw=0;MI=null;BC=null;zap=list&&list.length?list:[it];ori('landscape');bars(true);if(P.hidden)history.pushState({p:1},'');P.hidden=false;$('#quality').hidden=true;const tv=live();
  $('#pt').textContent=it.n;ic('#pv',tv?'sprev':'rw10');ic('#nx',tv?'snext':'fw10');ic('#pp','pause');$('#lv').hidden=!tv;UP=false;$('#sk').hidden=tv;$('#tm').hidden=tv;
  $('#pr').style.width=$('#bf').style.width='0';$('#th').style.left='0';$('#t1').textContent=$('#t2').textContent='0:00';
  $('#pf').classList.toggle('on',S.fav.includes(favK(it)));spin(true);src(it.u);wdOn();epgBar();ui();
  if(it.t=='series'){ST.last[title(it.n)]=it.u;saveState()}
  if(from>0&&!tv)V.addEventListener('loadedmetadata',()=>V.currentTime=from,{once:true});
  if(document.activeElement)document.activeElement.blur()}
-const step=d=>{if(live()){const i=(zap.indexOf(cur)+d+zap.length)%zap.length;play(zap[i],zap)}else V.currentTime=Math.max(0,Math.min(V.duration||1e9,V.currentTime+10*d))};
+/* Trocar de canal (setas / PageUp / PageDown): corta o canal antigo NA HORA e só abre o novo depois de uma pequena pausa.
+   Apertando várias vezes seguidas, só o canal em que você parou é aberto (antes cada aperto abria uma conexão nova,
+   o servidor recusava depois de 2 ou 3 e o canal ficava carregando para sempre). */
+let zapT=0;const ZAP_MS=450;
+function zapStep(d){const i=(zap.indexOf(cur)+d+zap.length)%zap.length,it=zap[i];
+ gen++;wdOff();rtOff();rateOff();rbOff();if(hls){try{hls.destroy()}catch{}hls=null}mpOff();newCT();
+ try{V.pause();V.removeAttribute('src');V.load()}catch{}
+ cur=it;dead=0;UP=false;pmHide();$('#pt').textContent=it.n;epgBar();$('#pf').classList.toggle('on',S.fav.includes(favK(it)));spin(true);ui();
+ clearTimeout(zapT);zapT=setTimeout(()=>{zapT=0;if(cur==it&&!P.hidden)play(it,zap)},ZAP_MS)}
+const step=d=>{if(live())zapStep(d);else V.currentTime=Math.max(0,Math.min(V.duration||1e9,V.currentTime+10*d))};
 const tog=()=>V.paused?(UP=false,V.play().catch(()=>{})):(UP=true,V.pause());
 $('#pv').onclick=()=>step(-1);$('#nx').onclick=()=>step(1);$('#pp').onclick=tog;
 $('#pf').onclick=()=>$('#pf').classList.toggle('on',fav(favK(cur)));
@@ -565,7 +588,7 @@ const seekTo=e=>{const r=sk.getBoundingClientRect(),f=Math.max(0,Math.min(1,(e.c
 sk.onpointerdown=e=>{dr=1;sk.setPointerCapture(e.pointerId);seekTo(e);ui()};
 sk.onpointermove=e=>{if(dr){seekTo(e);ui()}};
 sk.onpointerup=e=>{if(dr){const f=seekTo(e);dr=0;if(V.duration)V.currentTime=f*V.duration;ui()}};
-const close=pop=>{epgSoon(8000);if(hasWfs&&wfs)ADW.setFullscreen(false);saveP();rtOff();pmHide();rateOff();wdOff();gen++;ori(S.dev=='tv'?'landscape':'portrait');bars(false);if(hls){hls.destroy();hls=null}mpOff();UP=true;V.pause();V.removeAttribute('src');V.load();P.hidden=true;spin(false);if(S.tab=='fav'||S.tab=='home')render();if(pop!==1&&history.state&&history.state.p)history.back()};
+const close=pop=>{clearTimeout(zapT);zapT=0;newCT();epgSoon(8000);if(hasWfs&&wfs)ADW.setFullscreen(false);saveP();rtOff();pmHide();rateOff();wdOff();gen++;ori(S.dev=='tv'?'landscape':'portrait');bars(false);if(hls){hls.destroy();hls=null}mpOff();UP=true;V.pause();V.removeAttribute('src');V.load();P.hidden=true;spin(false);if(S.tab=='fav'||S.tab=='home')render();if(pop!==1&&history.state&&history.state.p)history.back()};
 $('#bk').onclick=()=>close();
 const vol=$('#vol'),isFs=()=>hasWfs?wfs:document.fullscreenElement===P;
 $('#quality').onclick=qualityMenu;
@@ -778,6 +801,7 @@ async function boot(){const l=CL();if(l.id&&await fastList(l.id))return true;con
 const lname=d=>($('#ln').value.trim()||d).slice(0,40);
 const doneAdd=()=>{['xs','xu','xp','u','e','ta','ln'].forEach(i=>$('#'+i).value='');$('#st').textContent=''};
 $('#ac').onclick=()=>S.items.length?show('app'):lists();
+new MutationObserver(()=>{$('#skl').hidden=!/…\s*$/.test($('#st').textContent)}).observe($('#st'),{childList:true,characterData:true,subtree:true});
 $('#go').onclick=async()=>{const u=$('#u').value.trim(),e=$('#e').value.trim(),st=$('#st');
  if(!okU(u))return st.textContent='Cole um link válido (http:// ou https://).';if(e&&!okU(e))return st.textContent='Link do EPG inválido.';st.textContent='Carregando…';
  try{const r=await tf(u,3e5);if(!r.ok)throw 0;if(await useList(await r.text(),{id:uid(),n:lname(new URL(u).host),m:'m',u,epg:e}))doneAdd()}
