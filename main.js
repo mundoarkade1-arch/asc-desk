@@ -3,7 +3,7 @@ const { app, BrowserWindow, ipcMain, protocol, session, safeStorage, Notificatio
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('stream');
-const { open, serve } = require('./lib/proxy');
+const { open, serve, createChannelGate } = require('./lib/proxy');
 const { createImageService } = require('./lib/images');
 
 const SRC = path.join(__dirname, 'src');
@@ -63,6 +63,7 @@ function serveFile(urlPath) {
 }
 let playing = false; /* a interface avisa quando um vídeo está aberto */
 let images = null; /* criado quando o app abre (precisa da pasta de dados do usuário) */
+const gate = createChannelGate(); /* um canal por vez: abrir outro canal fecha tudo do anterior */
 async function handleProtocol(request) {
   const u = new URL(request.url);
   if (u.host !== 'asc') return new Response('forbidden', { status: 403 });
@@ -85,7 +86,7 @@ async function handleProtocol(request) {
     /* s=1: canal 24 h / adulto (servidor lento para comecar): o proxy espera mais pela resposta */
     const slow = u.searchParams.get('s') === '1';
     try {
-      return await serve(target, hd, { signal: request.signal, image: isImg, slow }, Readable);
+      return await serve(target, hd, { signal: gate.signal(u.searchParams.get('c'), request.signal), image: isImg, slow }, Readable);
     } catch {
       return new Response(null, { status: 502 });
     }
@@ -98,10 +99,10 @@ function createWindow() {
   const st = loadState();
   win = new BrowserWindow({
     x: st.x, y: st.y, width: st.w, height: st.h, minWidth: 900, minHeight: 600,
-    backgroundColor: '#0F131A', show: false, title: 'ASC DESK',
+    backgroundColor: '#000000', show: false, title: 'ASC DESK',
     icon: path.join(__dirname, 'build', 'icon.ico'),
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#0F131A', symbolColor: '#FFFFFF', height: 40 },
+    titleBarOverlay: { color: '#000000', symbolColor: '#FFFFFF', height: 40 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
