@@ -9,7 +9,11 @@ const kv=async(m,k,v)=>{const d=await db();return new Promise((res,rej)=>{const 
 /* CT: "número do canal aberto". Todo pedido de vídeo leva esse número (c=). Quando abre outro canal, o app (main.js) fecha na hora
    TUDO que ainda estava aberto do canal anterior: assim o servidor (que muitas vezes só aceita 1 ou 2 conexões por login) nunca fica com conexão velha pendurada. */
 let CT=0,HX='';const newCT=()=>CT=Math.max(CT+1,Date.now());
-const PX=(u,sl,v)=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__p?u='+encodeURIComponent(u)+(sl?'&s=1':'')+(v?'&c='+CT+(HX?'&h='+HX:''):''):u}catch{return u}};
+/* Servidor de vídeo bloqueado (ex.: Cloudflare suspendeu o domínio): troca pelo servidor do login da lista, como fazem os apps de TV/celular.
+   HM guarda "servidor bloqueado -> servidor do login" (lembrado entre aberturas). */
+const HM0=()=>{try{return JSON.parse(LS.asc_hm||'{}')||{}}catch{return{}}};let HMC=null;
+const hmap=u=>{try{HMC=HMC||HM0();const a=new URL(u),o=HMC[a.host];return o?o+a.pathname+a.search:u}catch{return u}};
+const PX=(u,sl,v)=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__p?u='+encodeURIComponent(hmap(u))+(sl?'&s=1':'')+(v?'&c='+CT+(HX?'&h='+HX:''):''):u}catch{return u}};
 /* Capas e logos passam pelo serviço de imagens do app: chegam reduzidas e ficam em cache no disco */
 const PI=(u,w)=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__i?u='+encodeURIComponent(u)+'&w='+w:u}catch{return u}};
 const tf=(u,ms=20000,ext)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);if(ext)ext.addEventListener('abort',()=>c.abort(),{once:true});return fetch(PX(u),{signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer'}).finally(()=>clearTimeout(t))};
@@ -502,6 +506,7 @@ const nextCand=()=>{if(ci+1>=CAND.length)return false;ci++;spin(true);const g0=g
 const UAP=['','VLC/3.0.21 LibVLC/3.0.21','Lavf/60.16.100'];
 let UAI=0,UAS=0,FORCE='',DGN=0,RWHY='',PIPE='',dgB=0;
 const hx=it=>{const h=Object.assign({},it&&it.h);if(!h.ua&&UAI>0)h.ua=UAP[UAI];HX=Object.keys(h).length?encodeURIComponent(JSON.stringify(h)):''};
+const hostSwap=u=>{try{const c=xcred(CL().u||'');if(!c)return false;const a=new URL(u);if(a.origin==c.o||!/^\/(live|movie|series)\//.test(a.pathname))return false;HMC=HMC||HM0();if(HMC[a.host])return false;HMC[a.host]=c.o;const ks=Object.keys(HMC);if(ks.length>50)delete HMC[ks[0]];try{LS.asc_hm=JSON.stringify(HMC)}catch{}elog('Servidor de vídeo bloqueado: usando '+new URL(c.o).host);return true}catch{return false}};
 const uaNext=()=>{if(!cur||(cur.h&&cur.h.ua)||UAI>=UAP.length-1)return false;UAI++;hx(cur);elog('Servidor recusou: tentando outra identificação ('+UAI+')');return true};
 const uaSave=()=>{if(UAS||!UAI||!cur||(cur.h&&cur.h.ua))return;UAS=1;try{const o=jg('asc_ua',{}),k=fmK(cur.u);o[k]=UAI;const ks=Object.keys(o);if(ks.length>200)delete o[ks[0]];LS.asc_ua=JSON.stringify(o)}catch{}};
 /* Motivo da falha em português, a partir do HTTP e do código técnico que o proxy devolve (X-Err) */
@@ -553,7 +558,7 @@ async function vodDiag(){if(!cur||P.hidden)return;
  const r=await sniff(u);if(c0!=CT||cur!=u0||P.hidden||r.st==499)return;
  const again=f=>{FORCE=f;setTimeout(()=>{if(c0==CT&&cur==u0&&!P.hidden)src(cur.u,V.currentTime||0,1,false)},200)};
  if(!r.st)return hardStop('Não consegui falar com o servidor',r.err=='AbortError'?'O servidor demorou demais para responder.':(FR(0,r.xe)||'O servidor não respondeu.'));
- if(r.st>=400){if(r.dg){try{elog('Diagnóstico: '+decodeURIComponent(r.dg))}catch{}}if((r.st==401||r.st==403)&&uaNext())return again('');
+ if(r.st>=400){if(r.dg){try{elog('Diagnóstico: '+decodeURIComponent(r.dg))}catch{}}if((r.st==401||r.st==403)&&/^CLOUDFLARE/.test(r.xe||'')&&hostSwap(u))return again('');if((r.st==401||r.st==403)&&uaNext())return again('');
   return hardStop(FR(r.st,r.xe)||'O servidor respondeu HTTP '+r.st,(/^CLOUDFLARE/.test(r.xe||'')?'Esta é uma regra do servidor do provedor, não do app. Peça ao provedor o endereço com nome (domínio) ou a liberação do seu acesso; se a lista tiver outro endereço (espelho), teste ele.':'O servidor não entregou o arquivo. Se acontece com tudo, confira o login e o vencimento da lista.'))}
  const f=r.f;
  if(f=='hls'||f=='ts'||f=='flv')return again(f);
@@ -640,6 +645,7 @@ function src(u,at,fresh,forceNat){const g=++gen,fo=FORCE;FORCE='';if(live())u=CA
     let xe='';try{xe=(d.networkDetails&&d.networkDetails.getResponseHeader&&((d.networkDetails.getResponseHeader('X-Err')||'')+(d.networkDetails.getResponseHeader('X-Cf')?':'+d.networkDetails.getResponseHeader('X-Cf'):'')))||''}catch{}
     const sfx=(cd?' (HTTP '+cd+')':'')+(xe?' ['+xe+']':'');
     if(!bad&&/Load/.test(d.details||''))elog('hls: '+d.details+sfx);
+    if(cd==403&&/^CLOUDFLARE/.test(xe)&&hostSwap(CAND[ci]||(cur&&cur.u)||'')){const g0=gen,u0=cur;spin(true);setTimeout(()=>{if(g0!=gen||cur!=u0||P.hidden||dead)return;src(cur.u,0,1,false)},300);return}
     if(live()&&!started&&d.details!='manifestParsingError'&&(d.fatal||[401,403,404,410].includes(cd))&&nextCand())return;
     if(bad)dbg('Canal '+((CAND[ci]||'').match(/\.(m3u8|ts)(\?|$)/i)||[,'?'])[1]+': '+d.details+sfx);if(!d.fatal)return;
     if(d.details=='manifestParsingError'){h.destroy();hls=null;/* o endereço .m3u8 devolveu outra coisa (muitas vezes um .ts puro): tenta a outra versão e depois o leitor .ts */
