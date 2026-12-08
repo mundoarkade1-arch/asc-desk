@@ -65,6 +65,10 @@ ${b}/movie/u/p/forbidden.mp4
 ${b}/movie/u/p/html.mp4
 #EXTINF:-1 group-title="Filmes",Filme AVI
 ${b}/movie/u/p/old.mp4
+#EXTINF:-1 group-title="Adultos",Canal Adulto Um
+${b}/live/u/p/a1.m3u8
+#EXTINF:-1 group-title="Filmes Adultos",Filme Adulto Dois
+${b}/movie/u/p/a2.mp4
 #EXTINF:-1 group-title="Filmes",Filme normal
 ${b}/movie/u/p/ok.mp4
 `));
@@ -132,9 +136,15 @@ const banner = () => p.evaluate(() => ({ hidden: document.querySelector('#pm').h
 const waitBanner = async (re, ms = 20000) => { const t0 = Date.now(); let x; while (Date.now() - t0 < ms) { x = await banner(); if (!x.hidden && re.test(x.t + ' ' + x.s)) return x; await sleep(300); } return x; };
 
 console.log('Lista carregada:', await p.evaluate(() => S.items.length), 'itens;', await p.evaluate(() => S.items.filter((i) => i.h).length), 'com cabeçalhos próprios');
-ok(await p.evaluate(() => S.items.length) === 13, '13 itens lidos da lista');
+ok(await p.evaluate(() => S.items.length) === 15, '15 itens lidos da lista');
 
 let x;
+console.log('\nPágina inicial e controle parental desligado');
+for (const [ns, msg] of [[10, 'sem controle parental']]) {
+  const r = await p.evaluate(() => { home(); const all = [...(S.reco || []), ...Object.values(S.rails).flat()]; return { ad: all.filter((i) => i.ad).map((i) => i.n), reco: (S.reco || []).length, total: all.length, adItems: S.items.filter((i) => i.ad).length }; });
+  ok(r.adItems === 2 && r.reco > 0 && r.total > 0, `lista tem 2 itens adultos detectados e a página inicial tem conteúdo (${msg})`);
+  ok(r.ad.length === 0, 'carrossel e fileiras da página inicial NÃO mostram conteúdo adulto');
+}
 console.log('\nAo vivo');
 await open('tv', 'Canal UA da lista'); ok(await playing(), 'HLS que exige User-Agent e Referer da lista (#EXTVLCOPT) abre'); await closeP();
 await open('tv', 'Canal Pipe'); ok(await playing(), 'HLS com "url|User-Agent=...&Referer=..." abre'); await closeP();

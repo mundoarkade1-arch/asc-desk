@@ -206,7 +206,8 @@ function fillNow(from){if(!S.hasE)return;const one=c=>{if(!c.classList.contains(
 /* ---------- Lista ---------- */
 function grp(a){const m=new Map();for(const i of a){const k=i.tt||(i.tt=title(i.n));if(!m.has(k))m.set(k,{n:k,l:i.l,g:i.g,t:'series',eps:[],ad:0});const z=m.get(k);z.eps.push(i);if(i.ad)z.ad=1}return[...m.values()]}
 /* Controle parental: com ele ativo, item adulto so aparece dentro da categoria liberada com a senha; na busca nunca aparece */
-const vis=i=>!(PAR.on&&i.ad&&!(S.adOk&&i.g==S.adOk)),hidA=i=>!(PAR.on&&i.ad);
+/* nv: itens que podem aparecer na página inicial e nas indicações. Conteúdo adulto NUNCA aparece ali, com ou sem controle parental (só dentro da categoria, na busca ou nos favoritos). */
+const vis=i=>!(PAR.on&&i.ad&&!(S.adOk&&i.g==S.adOk)),nv=i=>vis(i)&&!i.ad,hidA=i=>!(PAR.on&&i.ad);
 const sq=()=>{const q=nz(S.q.trim());return q.length<2?'':q}; /* 1 letra só não busca: evita varrer a lista inteira a cada tecla */
 function view(){const q=sq();
  if(S.adOk&&(S.cat!=S.adOk||S.tab=='home'||S.tab=='fav'))S.adOk='';
@@ -244,8 +245,8 @@ const clientCh=()=>{const n=ccNames(),o=[];for(const i of S.by.tv){if(n.includes
 const favItems=()=>{const FS=new Set(S.fav);return{tv:S.by.tv.filter(i=>FS.has(i.u)&&vis(i)),movie:S.by.movie.filter(i=>FS.has(i.u)&&vis(i)),series:sgrp().filter(g=>FS.has('S:'+g.n)&&vis(g))}};
 const vmCard=go=>`<div class="card vm" tabindex="0" data-go="${go}"><svg class="i" style="transform:rotate(-90deg)"><use href="#chev"/></svg>Ver mais</div>`;
 const rail=(id,l,go)=>`<div class="rw"><button class="rb l" aria-label="Anterior" tabindex="-1">‹</button><div class="rail">${l.map((x,k)=>card(x,k,id)).join('')}${go?vmCard(go):''}</div><button class="rb r" aria-label="Próximo" tabindex="-1">›</button></div>`;
-function home(){const ct=S.items.filter(i=>i.t!='tv'&&vis(i)&&isPart(i.u)).slice(0,20),t=S.by.tv.filter(vis),c=clientCh().slice(0,10),cs=new Set(c),lv=[...c];for(let k=0;k<t.length&&lv.length<20;k++)if(!cs.has(t[k]))lv.push(t[k]);
- const mv=S.by.movie.filter(vis),sg=sgrp().filter(vis),F=favItems(),
+function home(){const ct=S.items.filter(i=>i.t!='tv'&&vis(i)&&isPart(i.u)).slice(0,20),t=S.by.tv.filter(nv),c=clientCh().filter(nv).slice(0,10),cs=new Set(c),lv=[...c];for(let k=0;k<t.length&&lv.length<20;k++)if(!cs.has(t[k]))lv.push(t[k]);
+ const mv=S.by.movie.filter(nv),sg=sgrp().filter(nv),F=favItems(),
  ft=[['tv','Canais'],['movie','Filmes'],['series','Séries']].filter(([k])=>F[k].length);
  S.rails={tv:lv,movie:mv.slice(0,20),series:sg.slice(0,20),ct};ft.forEach(([k])=>S.rails['f'+k]=F[k]);
  let h=reco()+(ct.length?`<section class="sec"><div class="sx"><h2>Continuar assistindo</h2></div>${rail('ct',ct)}</section>`:'');
@@ -258,11 +259,11 @@ function home(){const ct=S.items.filter(i=>i.t!='tv'&&vis(i)&&isPart(i.u)).slice
 const RCT={movie:'Filme',series:'Série',tv:'Ao vivo'};
 function pickReco(){let sd=(Math.floor(Date.now()/864e5)*2654435761)%4294967296||1;const rnd=()=>(sd=(sd*1664525+1013904223)%4294967296)/4294967296;
  const sf=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
- const mv=sf(S.by.movie.filter(i=>i.l&&vis(i))),sg=sf(sgrp().filter(i=>i.l&&vis(i))),tv=sf(S.by.tv.filter(i=>i.l&&vis(i))),out=[],seen=new Set();
+ const mv=sf(S.by.movie.filter(i=>i.l&&nv(i))),sg=sf(sgrp().filter(i=>i.l&&nv(i))),tv=sf(S.by.tv.filter(i=>i.l&&nv(i))),out=[],seen=new Set();
  const add=i=>{if(!i||out.length>=5)return;const k=nz(title(i.n));if(seen.has(k))return;seen.add(k);out.push(i)};
  for(let k=0;k<3;k++){add(mv[k]);add(sg[k])}
  for(const i of[...mv,...sg,...tv])add(i);
- for(const i of[...S.by.movie,...sgrp(),...S.by.tv])if(vis(i))add(i);
+ for(const i of[...S.by.movie,...sgrp(),...S.by.tv])if(nv(i))add(i);
  return out}
 function reco(){const L=S.reco=pickReco(),lt=liteOn();S.rc={i:0};if(!L.length)return'';
  const sl=L.map((it,k)=>{const t=it.eps?'series':it.t,tv=t=='tv',sub=[RCT[t],it.g,t=='series'&&it.eps?it.eps.length+(it.eps.length==1?' episódio':' episódios'):''].filter(Boolean).join(' • ');
