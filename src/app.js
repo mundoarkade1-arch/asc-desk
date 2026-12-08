@@ -409,7 +409,7 @@ function lists(){SS=1;
 function listOpts(id){const x=LST.l.find(y=>y.id==id);if(!x)return;SS=1;
  sh(`<b>${esc(x.n)}</b><small style="color:var(--m)">${esc(KN[x.m]||'')}</small>`+(x.id==LST.act?'':'<button class="btn p" id="o1">Usar esta lista</button>')+(x.u?'<button class="btn" id="o2">Atualizar lista</button>':'')+`<input id="rn" value="${esc(x.n)}" maxlength="40" aria-label="Nome da lista"><button class="btn" id="o4">Salvar nome</button><button class="btn" id="o3">Excluir</button><button class="btn" id="o5">Voltar</button>`);
  $('#sh').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
-  if(b.id=='o1'){$('#sheet').hidden=true;useSaved(id)}
+  if(b.id=='o1'){$('#sheet').hidden=true;LST.act=id;await saveL();/* recarrega o app inteiro: volta para a tela de carregamento e abre a lista nova do zero (sem sobrar nada da lista anterior) */try{sessionStorage.asc_rl='1'}catch{}['add','app'].forEach(x=>$('#'+x).hidden=true);$('#boot').hidden=false;location.reload()}
   else if(b.id=='o2'){$('#sheet').hidden=true;toast('Atualizando…');try{const c=x.m=='x'&&xcred(x.u);let t;if(c){const z=await xLogin(c.o,c.u,c.p);t=z.text;x.u=z.url}else{const r=await tf(x.u,3e5);if(!r.ok)throw 0;t=await r.text()}if(await useList(t,{id}))toast('Lista atualizada.')}catch{toast('Não consegui atualizar a lista.')}}
   else if(b.id=='o4'){x.n=$('#rn').value.trim().slice(0,40)||x.n;await saveL();lists()}
   else if(b.id=='o3'){if(b.dataset.c)delList(id);else{b.dataset.c=1;b.textContent='Toque de novo para excluir'}}
@@ -965,7 +965,8 @@ $('#pa').onclick=()=>{const t=$('#ta');if(t.hidden){t.hidden=false;t.focus();$('
  try{await tmo(dek(),9000)}catch(e){window.__ascRecovery&&window.__ascRecovery('Não consegui abrir o cofre seguro deste aparelho.');return}
  try{await loadVault();await migrate()}catch(e){console.warn(e)}
  syncScr();
- if(PIN.on)await unlockLoop();
+ const rl=(()=>{try{const v=sessionStorage.asc_rl;sessionStorage.removeItem('asc_rl');return !!v}catch{return false}})();/* troca de lista: o PIN ja foi digitado, nao pede de novo */
+ if(PIN.on&&!rl)await unlockLoop();
  setDev('pc');await boot()
  setTimeout(()=>{try{HL()}catch{}},1500);setTimeout(()=>checkUpd(),5000)
 }catch(e){bootErr((e&&e.message)||e)}})();
