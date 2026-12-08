@@ -199,3 +199,28 @@ test('servidor que recusa o app (403): tenta outras identificacoes e lembra a qu
   assert.strictEqual(seen.length, 1, 'lembra a identificacao e vai direto');
   r2.body.resume(); s.close();
 });
+
+test('plano B: quando nenhuma identificacao serve, refaz pela rede do Chromium e lembra o servidor', async () => {
+  const { setBrowserFetch } = require('../lib/proxy');
+  let viaB = 0, viaNode = 0;
+  const s = await server((req, res) => { viaNode++; res.writeHead(403, { Server: 'cloudflare' }); res.end('no'); });
+  setBrowserFetch(async (url) => { viaB++; return { status: 200, message: 'OK', headers: { 'content-type': 'video/mp2t' }, finalUrl: url, body: Readable.from([Buffer.from('ok')]) }; });
+  const r = await open(base(s) + '/live/u/p/9.ts', {}, { allowPrivate: true });
+  assert.strictEqual(r.status, 200);
+  r.body.resume();
+  const nodeBefore = viaNode;
+  const r2 = await open(base(s) + '/live/u/p/10.ts', {}, { allowPrivate: true });
+  assert.strictEqual(r2.status, 200);
+  assert.strictEqual(viaNode, nodeBefore, 'segundo pedido vai direto pelo Chromium');
+  assert.strictEqual(viaB, 2);
+  r2.body.resume(); setBrowserFetch(null); s.close();
+});
+
+test('403 de Cloudflare vira X-Err=CLOUDFLARE para a tela explicar o motivo', async () => {
+  const s = await server((req, res) => { res.writeHead(403, { Server: 'cloudflare' }); res.end('no'); });
+  const r = await open(base(s) + '/x.ts', {}, { allowPrivate: true });
+  const resp = toResponse(r, Readable);
+  assert.strictEqual(resp.status, 403);
+  assert.strictEqual(resp.headers.get('x-err'), 'CLOUDFLARE');
+  s.close();
+});

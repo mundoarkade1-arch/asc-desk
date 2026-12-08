@@ -1,9 +1,10 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, protocol, session, safeStorage, Notification, Menu, shell, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, session, safeStorage, Notification, Menu, shell, nativeImage, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('stream');
-const { open, serve, createChannelGate, parseExtra } = require('./lib/proxy');
+const { open, serve, createChannelGate, parseExtra, setBrowserFetch } = require('./lib/proxy');
+const { makeBrowserFetch } = require('./lib/browserfetch');
 const { createImageService } = require('./lib/images');
 
 const SRC = path.join(__dirname, 'src');
@@ -217,6 +218,7 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   images = createImageService({ open, nativeImage, dir: path.join(app.getPath('userData'), 'imgcache'), busy: () => playing });
   protocol.handle(SCHEME, handleProtocol);
+  setBrowserFetch(makeBrowserFetch({ net, session: session.defaultSession })); /* plano B quando o servidor recusa o Node (403) */
   setTimeout(() => images.prune(), 20000); /* limpeza do cache de imagens, sem atrasar a abertura */
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'fullscreen' || perm === 'pictureInPicture'));

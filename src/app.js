@@ -513,6 +513,7 @@ const FR=(cd,xe)=>{xe=String(xe||'');cd=+cd||0;
  if(xe=='ETIMEDOUT'||cd==504)return'O servidor demorou demais para responder';
  if(xe=='ECONNRESET'||xe=='EPIPE'||xe=='ECONNABORTED'||xe=='BODY')return'O servidor derrubou a conexão';
  if(xe&&cd>=500)return'Falha de rede ('+xe+')';
+ if(xe=='CLOUDFLARE'||xe=='DDOSGUARD'||xe=='AKAMAI')return'O servidor está atrás de uma proteção ('+({CLOUDFLARE:'Cloudflare',DDOSGUARD:'DDoS-Guard',AKAMAI:'Akamai'}[xe])+') que bloqueou o app (HTTP '+cd+')';
  if(cd==401||cd==403)return'O servidor recusou o acesso (HTTP '+cd+')';
  if(cd==404||cd==410)return'Este endereço não existe mais no servidor (HTTP '+cd+')';
  if(cd==429||cd==458||cd==884)return'Muitas conexões neste login (HTTP '+cd+')';
