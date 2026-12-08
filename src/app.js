@@ -513,6 +513,7 @@ const FR=(cd,xe)=>{xe=String(xe||'');cd=+cd||0;
  if(xe=='ETIMEDOUT'||cd==504)return'O servidor demorou demais para responder';
  if(xe=='ECONNRESET'||xe=='EPIPE'||xe=='ECONNABORTED'||xe=='BODY')return'O servidor derrubou a conexão';
  if(xe&&cd>=500)return'Falha de rede ('+xe+')';
+ if(xe.startsWith('CLOUDFLARE:')){const k=xe.slice(11),CF={challenge:'O servidor exige uma verificação de navegador da Cloudflare, que o app não consegue resolver',1003:'A Cloudflare não aceita acesso direto por IP (erro 1003)',1005:'A Cloudflare do provedor bloqueou a sua rede (erro 1005)',1006:'A Cloudflare do provedor bloqueou o seu IP (erro 1006)',1007:'A Cloudflare do provedor bloqueou o seu IP (erro 1007)',1008:'A Cloudflare do provedor bloqueou o seu IP (erro 1008)',1009:'A Cloudflare do provedor bloqueia o seu país (erro 1009)',1010:'A Cloudflare barrou a assinatura do app (erro 1010)',1015:'A Cloudflare limitou o acesso por excesso de pedidos (erro 1015)',1020:'Uma regra de segurança do provedor, na Cloudflare, bloqueou este acesso (erro 1020)'};return(CF[k]||'O servidor está atrás de uma proteção (Cloudflare) que bloqueou o app')+' (HTTP '+cd+')'}
  if(xe=='CLOUDFLARE'||xe=='DDOSGUARD'||xe=='AKAMAI')return'O servidor está atrás de uma proteção ('+({CLOUDFLARE:'Cloudflare',DDOSGUARD:'DDoS-Guard',AKAMAI:'Akamai'}[xe])+') que bloqueou o app (HTTP '+cd+')';
  if(cd==401||cd==403)return'O servidor recusou o acesso (HTTP '+cd+')';
  if(cd==404||cd==410)return'Este endereço não existe mais no servidor (HTTP '+cd+')';
@@ -528,7 +529,7 @@ const NOPLAY={avi:['Formato AVI não suportado','O app toca MP4, MKV, WebM, HLS,
 /* Olha os primeiros bytes do endereço (pelo proxy, com os cabeçalhos do canal) e diz o que o servidor realmente entrega:
    o erro 4 do vídeo vale tanto para formato desconhecido quanto para HTTP 403/404 ou uma página de erro no lugar do arquivo. */
 async function sniff(u,ms=12000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
- try{const r=await fetch(PX(u,SL,1),{headers:{Range:'bytes=0-65535'},signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer'}),ct=r.headers.get('content-type')||'',xe=r.headers.get('x-err')||'';
+ try{const r=await fetch(PX(u,SL,1),{headers:{Range:'bytes=0-65535'},signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer'}),ct=r.headers.get('content-type')||'',xe=(r.headers.get('x-err')||'')+(r.headers.get('x-cf')?':'+r.headers.get('x-cf'):'');
   if(!r.ok)return{st:r.status,ct,xe,f:'',cd:[]};
   const rd=r.body.getReader();let b=new Uint8Array(0);
   while(b.length<65536){const x=await rd.read();if(x.done)break;const n=new Uint8Array(b.length+x.value.length);n.set(b);n.set(x.value,b.length);b=n}
@@ -553,7 +554,7 @@ async function vodDiag(){if(!cur||P.hidden)return;
  const again=f=>{FORCE=f;setTimeout(()=>{if(c0==CT&&cur==u0&&!P.hidden)src(cur.u,V.currentTime||0,1,false)},200)};
  if(!r.st)return hardStop('Não consegui falar com o servidor',r.err=='AbortError'?'O servidor demorou demais para responder.':(FR(0,r.xe)||'O servidor não respondeu.'));
  if(r.st>=400){if((r.st==401||r.st==403)&&uaNext())return again('');
-  return hardStop(FR(r.st,r.xe)||'O servidor respondeu HTTP '+r.st,'O servidor não entregou o arquivo. Se acontece com tudo, confira o login e o vencimento da lista.')}
+  return hardStop(FR(r.st,r.xe)||'O servidor respondeu HTTP '+r.st,(/^CLOUDFLARE/.test(r.xe||'')?'Esta é uma regra do servidor do provedor, não do app. Peça ao provedor o endereço com nome (domínio) ou a liberação do seu acesso; se a lista tiver outro endereço (espelho), teste ele.':'O servidor não entregou o arquivo. Se acontece com tudo, confira o login e o vencimento da lista.'))}
  const f=r.f;
  if(f=='hls'||f=='ts'||f=='flv')return again(f);
  if(NOPLAY[f])return hardStop(NOPLAY[f][0],NOPLAY[f][1]);
@@ -636,7 +637,7 @@ function src(u,at,fresh,forceNat){const g=++gen,fo=FORCE;FORCE='';if(live())u=CA
    h.on(Hls.Events.FRAG_LOADED,(_,d)=>{try{if(h!=hls)return;const f=d.frag,st=(f&&f.stats)||d.stats,du=f&&f.duration;if(!st||!du||!st.loading||!st.loading.end)return;
     const t=(st.loading.end-st.loading.start)/1e3,fb=Math.max(0,(st.loading.first-st.loading.start)/1e3);FL.n++;FL.t+=t;FL.d+=du;FL.f+=fb;FL.b+=st.total||0;if(t>du*.8)FL.s++}catch{}});
    h.on(Hls.Events.ERROR,(_,d)=>{if(h!=hls)return;const cd=d.response&&d.response.code,bad=d.fatal||d.details=='manifestLoadError'||d.details=='manifestLoadTimeOut';
-    let xe='';try{xe=(d.networkDetails&&d.networkDetails.getResponseHeader&&d.networkDetails.getResponseHeader('X-Err'))||''}catch{}
+    let xe='';try{xe=(d.networkDetails&&d.networkDetails.getResponseHeader&&((d.networkDetails.getResponseHeader('X-Err')||'')+(d.networkDetails.getResponseHeader('X-Cf')?':'+d.networkDetails.getResponseHeader('X-Cf'):'')))||''}catch{}
     const sfx=(cd?' (HTTP '+cd+')':'')+(xe?' ['+xe+']':'');
     if(!bad&&/Load/.test(d.details||''))elog('hls: '+d.details+sfx);
     if(live()&&!started&&d.details!='manifestParsingError'&&(d.fatal||[401,403,404,410].includes(cd))&&nextCand())return;

@@ -224,3 +224,41 @@ test('403 de Cloudflare vira X-Err=CLOUDFLARE para a tela explicar o motivo', as
   assert.strictEqual(resp.headers.get('x-err'), 'CLOUDFLARE');
   s.close();
 });
+
+test('Cloudflare: a pagina de bloqueio revela o motivo (desafio, erro 1020, 1003) sem perder o corpo', async () => {
+  const cases = [
+    [{ Server: 'cloudflare', 'cf-mitigated': 'challenge' }, '<html>Just a moment...</html>', 'challenge'],
+    [{ Server: 'cloudflare' }, 'error code: 1020', '1020'],
+    [{ Server: 'cloudflare' }, '<span class="cf-error-code">1003</span>', '1003'],
+    [{ Server: 'cloudflare' }, 'no', null],
+  ];
+  for (const [hd, body, want] of cases) {
+    const s = await server((req, res) => { res.writeHead(403, hd); res.end(body); });
+    const r = await open(base(s) + '/x.ts', {}, { allowPrivate: true });
+    const resp = toResponse(r, Readable);
+    assert.strictEqual(resp.status, 403);
+    assert.strictEqual(resp.headers.get('x-err'), 'CLOUDFLARE');
+    assert.strictEqual(resp.headers.get('x-cf'), want);
+    assert.strictEqual(await resp.text(), body);
+    s.close();
+  }
+});
+
+test('403 que nao e da Cloudflare nao ganha rotulo de Cloudflare', async () => {
+  const s = await server((req, res) => { res.writeHead(403, { Server: 'nginx' }); res.end('error code: 1020'); });
+  const r = await open(base(s) + '/x.ts', {}, { allowPrivate: true });
+  assert.strictEqual(toResponse(r, Readable).headers.get('x-err'), '');
+  s.close();
+});
+
+test('lista com User-Agent proprio e 403: ainda tenta o plano B (Chromium) com o mesmo nome', async () => {
+  const { setBrowserFetch } = require('../lib/proxy');
+  const s = await server((req, res) => { res.writeHead(403, { Server: 'cloudflare' }); res.end('x'); });
+  let seen = null;
+  setBrowserFetch(async (url, headers) => { seen = headers; return { status: 200, message: 'OK', headers: { 'content-type': 'video/mp2t' }, finalUrl: url, body: Readable.from([Buffer.from('ok')]) }; });
+  const r = await open(base(s) + '/a.ts', {}, { allowPrivate: true, extra: { ua: 'MeuPlayer/1.0' } });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(seen['User-Agent'], 'MeuPlayer/1.0');
+  setBrowserFetch(null);
+  s.close();
+});
