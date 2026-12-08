@@ -1,6 +1,6 @@
 # ASC DESK
 
-Player IPTV para Windows (M3U e servidor com login), irmão do ASC Play. Feito com Electron.
+Player IPTV para Windows (M3U, M3U8, PLS, XSPF e servidor com login), irmão do ASC Play. Feito com Electron.
 
 ## Instalar
 
@@ -26,6 +26,15 @@ Em **Settings → Secrets and variables → Actions** crie:
 - `WIN_CSC_PASSWORD`: senha do certificado
 
 O workflow assina sozinho quando os dois existem. Nunca envie o `.pfx` ao repositório.
+
+## Listas e formatos aceitos
+
+- **Listas:** M3U/M3U8 (atributos com aspas duplas, simples ou sem aspas; nomes com vírgula; `#EXTGRP`; endereços relativos quando a lista veio de um link), PLS, XSPF e arquivo só com links. Itens `udp://`, `acestream://` etc. são ignorados e o app avisa quantos foram.
+- **Cabeçalhos por canal:** `#EXTVLCOPT:http-user-agent=` / `http-referrer=`, `#EXTHTTP:{...}`, `#KODIPROP:...stream_headers=`, atributos `http-user-agent=`/`http-referrer=` no `#EXTINF` e o sufixo `url|User-Agent=...&Referer=...`. Só User-Agent, Referer, Origin e Cookie são aceitos (o cookie nunca segue um redirecionamento para outro servidor).
+- **Formato real pelo conteúdo:** a extensão da lista nem sempre é verdadeira. Se um filme `.mp4` na verdade é HLS, MPEG-TS ou FLV, o app olha os primeiros bytes, descobre e abre pelo leitor certo. Toca HLS (`.m3u8`), MPEG-TS, FLV, MP4, MKV, WebM e áudio (rádios).
+- **Motivo da falha em vez de "formato não suportado":** o "erro 4" do vídeo também acontece quando o servidor responde 403/404 ou devolve uma página de erro. O app confere o que o servidor entregou e mostra o motivo (recusou o acesso, endereço não existe, limite de conexões, certificado inválido, DNS...). Nos canais ao vivo o motivo aparece no aviso "Canal indisponível".
+- **Servidor que recusa o app (401/403):** o app tenta uma vez cada identificação alternativa (VLC, ffmpeg) e lembra a que funcionou, servidor por servidor. A tela **Informações do canal** (tecla `I`) mostra qual está em uso.
+- **Não tocam neste app** (aviso claro, sem ficar tentando de novo): AVI/DivX, WMV, MPEG-1/2, DASH (`.mpd`), `rtmp://`/`rtsp://` e vídeo H.265 em PC sem decodificador HEVC.
 
 ## Atalhos
 
@@ -77,6 +86,7 @@ Dentro de cada categoria a ordem da lista é mantida. Para mudar, edite os núme
 npm install
 npm start        # abre o app
 npm test         # testes do proxy
+npm run test:compat  # formatos com o Electron real e servidor IPTV falso (precisa de playwright-core, ffmpeg e, no Linux, xvfb-run)
 npm run test:ui  # teste de interface (precisa do Playwright)
 npm run test:player  # player com vídeo HLS real e servidor falso (precisa do Playwright e do ffmpeg; ~2 min)
 npm run dist     # gera o instalador localmente em dist/

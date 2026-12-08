@@ -9,11 +9,12 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/proxy.test.js test/images.test.js",
+    "test": "node --test test/proxy.test.js test/images.test.js test/formats.test.js",
     "vendor": "node scripts/vendor.js",
     "postinstall": "node scripts/vendor.js",
     "dist": "electron-builder --win --publish never",
     "test:ui": "node test/ui.mjs",
+    "test:compat": "node test/compat.mjs",
     "test:player": "node test/player.mjs"
   },
   "dependencies": {

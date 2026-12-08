@@ -145,3 +145,41 @@ test('canal lento: so repete uma vez (nao insiste sem fim em servidor que nao re
   assert.strictEqual(hits, 2);
   s.closeAllConnections(); s.close();
 });
+
+test('cabeçalhos por canal: só User-Agent, Referer, Origin e Cookie, sem quebra de linha', () => {
+  const { parseExtra } = require('../lib/proxy');
+  assert.strictEqual(parseExtra(''), null);
+  assert.strictEqual(parseExtra('nao e json'), null);
+  assert.strictEqual(parseExtra('[]'), null);
+  assert.strictEqual(parseExtra('x'.repeat(5000)), null);
+  assert.strictEqual(parseExtra(JSON.stringify({ authorization: 'Bearer x', host: 'evil' })), null, 'outros cabeçalhos são descartados');
+  const r = parseExtra(JSON.stringify({ ua: 'VLC/3\r\nX-Injetado: 1', rf: 'http://r.com/', og: 5, ck: 'a=b', host: 'evil' }));
+  assert.deepStrictEqual(r, { ua: 'VLC/3X-Injetado: 1', rf: 'http://r.com/', ck: 'a=b' });
+  assert.strictEqual(parseExtra(JSON.stringify({ ua: 'y'.repeat(900) })).ua.length, 512);
+});
+
+test('cabeçalhos por canal chegam ao servidor; sem eles, o UA do Electron vira o de um Chrome comum', async () => {
+  let seen = null;
+  const s = await server((req, res) => { seen = req.headers; res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); });
+  await open(base(s) + '/a', { 'user-agent': 'asc-desk/1.0 Electron/33' }, { allowPrivate: true });
+  assert.match(seen['user-agent'], /Chrome/);
+  assert.strictEqual(seen.referer, undefined);
+  await open(base(s) + '/a', { 'user-agent': 'asc-desk/1.0 Electron/33', referer: 'app://asc/' }, { allowPrivate: true, extra: { ua: 'VLC/3.0.20 LibVLC/3.0.20', rf: 'http://ref.com/', og: 'http://o.com', ck: 'k=v' } });
+  assert.strictEqual(seen['user-agent'], 'VLC/3.0.20 LibVLC/3.0.20');
+  assert.strictEqual(seen.referer, 'http://ref.com/', 'o Referer do app (app://asc/) nunca vai para o servidor; só o que a lista pediu');
+  assert.strictEqual(seen.origin, 'http://o.com');
+  assert.strictEqual(seen.cookie, 'k=v');
+  s.close();
+});
+
+test('cookie da lista não segue redirecionamento para outro servidor', async () => {
+  let cookieB = 'nao chegou', uaB = '';
+  const b = await server((req, res) => { cookieB = req.headers.cookie; uaB = req.headers['user-agent']; res.writeHead(200); res.end('b'); });
+  const a = await server((req, res) => { res.writeHead(302, { Location: `http://localhost:${b.address().port}/` }); res.end(); });
+  /* "localhost" é outro host que 127.0.0.1: o cookie não pode ir junto, o User-Agent pode */
+  const r = await open(`http://127.0.0.1:${a.address().port}/`, {}, { allowPrivate: true, extra: { ua: 'UA-X', ck: 'segredo=1' } });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(cookieB, undefined);
+  assert.strictEqual(uaB, 'UA-X');
+  a.close(); b.close();
+});

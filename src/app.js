@@ -8,8 +8,8 @@ const kv=async(m,k,v)=>{const d=await db();return new Promise((res,rej)=>{const 
 /* No app (APK) toda rede passa pelo proxy nativo (/__p): streaming direto, sem bloqueio de CORS e sem a ponte pesada do plugin */
 /* CT: "número do canal aberto". Todo pedido de vídeo leva esse número (c=). Quando abre outro canal, o app (main.js) fecha na hora
    TUDO que ainda estava aberto do canal anterior: assim o servidor (que muitas vezes só aceita 1 ou 2 conexões por login) nunca fica com conexão velha pendurada. */
-let CT=0;const newCT=()=>CT=Math.max(CT+1,Date.now());
-const PX=(u,sl,v)=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__p?u='+encodeURIComponent(u)+(sl?'&s=1':'')+(v?'&c='+CT:''):u}catch{return u}};
+let CT=0,HX='';const newCT=()=>CT=Math.max(CT+1,Date.now());
+const PX=(u,sl,v)=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__p?u='+encodeURIComponent(u)+(sl?'&s=1':'')+(v?'&c='+CT+(HX?'&h='+HX:''):''):u}catch{return u}};
 /* Capas e logos passam pelo serviço de imagens do app: chegam reduzidas e ficam em cache no disco */
 const PI=(u,w)=>{try{return nat()&&/^https?:\/\//i.test(u)?'/__i?u='+encodeURIComponent(u)+'&w='+w:u}catch{return u}};
 const tf=(u,ms=20000,ext)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);if(ext)ext.addEventListener('abort',()=>c.abort(),{once:true});return fetch(PX(u),{signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer'}).finally(()=>clearTimeout(t))};
@@ -131,19 +131,11 @@ function catRank(g,t){const n=nz(g||'');
 /* ordena por rank; categorias iguais ficam juntas, na ordem em que apareceram na lista */
 function sortCats(a,t){const rk=new Map(),first=new Map();a.forEach(i=>{if(!first.has(i.g)){first.set(i.g,first.size);rk.set(i.g,catRank(i.g,t))}});
  return a.sort((x,y)=>rk.get(x.g)-rk.get(y.g)||first.get(x.g)-first.get(y.g))}
-const AT=/([\w-]+)="([^"]*)"/g,AK={'tvg-logo':'l','group-title':'g','tvg-id':'id','tvg-name':'tn','tvg-plot':'p','plot':'p2','tvg-description':'p3','description':'p4'};
-async function parse(t){const out=[],tvg=(t.slice(0,2000).match(/(?:url-tvg|x-tvg-url)="([^",]+)/i)||[])[1],L=t.length;let cur=null,pos=0,cnt=0,yT=performance.now();
- while(pos<L){let e=t.indexOf('\n',pos);if(e<0)e=L;const ln=t.slice(pos,e).trim();pos=e+1;
-  if((++cnt&511)==0&&performance.now()-yT>10){await sleep(0);yT=performance.now()}
-  if(!ln)continue;
-  if(ln.startsWith('#EXTINF')){const ci=ln.lastIndexOf(','),a={};let m;AT.lastIndex=0;const hd=ci>0?ln.slice(0,ci):ln;
-   while((m=AT.exec(hd))){const k=AK[m[1].toLowerCase()];if(k)a[k]=m[2]}
-   cur={n:ln.slice(ci+1).trim()||a.tn||'',l:sl(a.l||''),g:a.g||'Outros',id:a.id||'',p:a.p||a.p2||a.p3||a.p4||''}}
-  else if(cur&&/^(https?|rtmp|rtsp):/i.test(ln)){cur.u=ln;cur.t=kind(cur);cur.k=nz(cur.n);cur.ad=adItem(cur)?1:0;out.push(cur);cur=null}}
- return{out,tvg}}
+/* A leitura das listas (M3U/M3U8, PLS, XSPF, links soltos, cabeçalhos por canal) fica em formats.js; aqui só se classifica cada item. */
+const parse=(t,base)=>ASCFmt.parseList(t,{base:base||'',tick:()=>sleep(0),map:i=>{i.t=kind(i);i.k=nz(i.n);i.ad=adItem(i)?1:0}});
 /* Lista já processada: guardada (criptografada) para o app abrir sem baixar/ler/processar tudo de novo.
    Troque PV se mudar a forma de processar a lista (kind, adItem, nz...) para o cache antigo ser ignorado. */
-const PV=3,PN=4000;
+const PV=4,PN=4000;
 /* Em pedaços de 4000 itens, com pausa entre eles: nem gravar nem ler a lista congela a tela (PC fraco). */
 async function fastList(id){try{const b=await kv('get','ph:'+id);if(!b)return false;const t=await cDec(b);if(!t)return false;const h=JSON.parse(t);if(!h||h.v!=PV||!h.n||!h.c)return false;
  const out=[];for(let k=0;k<h.n;k++){const cb=await kv('get','pc:'+id+':'+k),ct=cb&&await cDec(cb);if(!ct)return false;const a=JSON.parse(ct);for(let j=0;j<a.length;j++)out.push(a[j]);await sleep(0)}
@@ -158,7 +150,9 @@ function finish(out){S.items=out;S.by={tv:[],movie:[],series:[]};for(const i of 
  epgBoot();setTimeout(acct,3000);expSync()}
 async function useList(text,meta,cached){
  if(text.length>LMAX){$('#st').textContent='Lista grande demais (máximo de cerca de 250 MB).';return false}
- $('#st').textContent='Processando a lista…';const{out,tvg}=await parse(text);if(!out.length){$('#st').textContent='Nenhum canal encontrado. Confira se é uma lista M3U válida.';return false}
+ $('#st').textContent='Processando a lista…';const pr=await parse(text,(meta&&meta.u)||CL().u||''),{out,tvg}=pr,skp=Object.keys(pr.skipped||{});
+ if(!out.length){$('#st').textContent=skp.length?'Nenhum item tocável: esta lista usa '+skp.map(x=>x+'://').join(', ')+', que o app não abre (só http e https).':ASCFmt.explain(text);return false}
+ if(skp.length)toast(skp.reduce((n,k)=>n+pr.skipped[k],0)+' itens ignorados: protocolo não suportado ('+skp.map(x=>x+'://').join(', ')+').');
  if(meta){const i=LST.l.findIndex(x=>x.id==meta.id);if(i<0)LST.l.push(meta);else Object.assign(LST.l[i],meta);LST.act=meta.id}
  const l=CL();l.tvg=tvg||'';
  if(!cached)await kv('put','pl:'+l.id,await cEnc(text));
@@ -501,6 +495,82 @@ let CAND=[],ci=0;
 const fmK=u=>{try{return new URL(u).host}catch{return''}};
 const cands=u=>{const m=u.match(XL);if(!m)return[u];const b=m[1],q=m[3]||'',a=[b+'.m3u8'+q,b+'.ts'+q],w=jg('asc_fu',{})[b]||(SL?'ts':jg('asc_fm',{})[fmK(u)]||(m[2]||'').slice(1).toLowerCase()); /* 24 h / adulto: .ts primeiro (abre direto; o .m3u8 espera o servidor gerar trechos). Se o .ts falhar nesse canal, o app lembra */return w=='ts'?a.reverse():a};
 const nextCand=()=>{if(ci+1>=CAND.length)return false;ci++;spin(true);const g0=gen,u0=cur;/* espera 1,2 s: servidor com 1 conexão por login precisa soltar a antiga */setTimeout(()=>{if(g0!=gen||cur!=u0||P.hidden||dead)return;src(cur.u,0,1,false)},1200);return true};
+/* ---------- Cabeçalhos do canal, identificação (User-Agent) e diagnóstico ----------
+   Muitas listas pedem User-Agent/Referer próprios (#EXTVLCOPT, "url|User-Agent=..."): vão no pedido de todo trecho do canal (&h=).
+   Se o servidor recusar (401/403), o app tenta uma vez cada identificação alternativa (VLC, ffmpeg) e lembra a que funcionou, servidor por servidor. */
+const UAP=['','VLC/3.0.21 LibVLC/3.0.21','Lavf/60.16.100'];
+let UAI=0,UAS=0,FORCE='',DGN=0,RWHY='',PIPE='',dgB=0;
+const hx=it=>{const h=Object.assign({},it&&it.h);if(!h.ua&&UAI>0)h.ua=UAP[UAI];HX=Object.keys(h).length?encodeURIComponent(JSON.stringify(h)):''};
+const uaNext=()=>{if(!cur||(cur.h&&cur.h.ua)||UAI>=UAP.length-1)return false;UAI++;hx(cur);elog('Servidor recusou: tentando outra identificação ('+UAI+')');return true};
+const uaSave=()=>{if(UAS||!UAI||!cur||(cur.h&&cur.h.ua))return;UAS=1;try{const o=jg('asc_ua',{}),k=fmK(cur.u);o[k]=UAI;const ks=Object.keys(o);if(ks.length>200)delete o[ks[0]];LS.asc_ua=JSON.stringify(o)}catch{}};
+/* Motivo da falha em português, a partir do HTTP e do código técnico que o proxy devolve (X-Err) */
+const FR=(cd,xe)=>{xe=String(xe||'');cd=+cd||0;
+ if(/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|HOSTNAME_MISMATCH|ERR_TLS|SSL/i.test(xe))return'O certificado HTTPS do servidor é inválido';
+ if(xe=='EBLOCKED')return'Endereço bloqueado pelo app (computador ou rede local)';
+ if(xe=='ENOTFOUND'||xe=='EAI_AGAIN')return'Não achei o endereço do servidor (DNS)';
+ if(xe=='ECONNREFUSED')return'O servidor recusou a conexão';
+ if(xe=='ETIMEDOUT'||cd==504)return'O servidor demorou demais para responder';
+ if(xe=='ECONNRESET'||xe=='EPIPE'||xe=='ECONNABORTED'||xe=='BODY')return'O servidor derrubou a conexão';
+ if(xe&&cd>=500)return'Falha de rede ('+xe+')';
+ if(cd==401||cd==403)return'O servidor recusou o acesso (HTTP '+cd+')';
+ if(cd==404||cd==410)return'Este endereço não existe mais no servidor (HTTP '+cd+')';
+ if(cd==429||cd==458||cd==884)return'Muitas conexões neste login (HTTP '+cd+')';
+ if(cd>=500)return'Erro no servidor (HTTP '+cd+')';
+ if(cd>=400)return'O servidor respondeu HTTP '+cd;
+ return''};
+/* Formatos que o Chromium (base do app) não toca e que também não dá para converter aqui */
+const NOPLAY={avi:['Formato AVI não suportado','O app toca MP4, MKV, WebM, HLS, MPEG-TS, FLV e áudio. AVI antigo (DivX/Xvid) não abre.'],
+ asf:['Formato WMV não suportado','O app toca MP4, MKV, WebM, HLS, MPEG-TS, FLV e áudio. WMV/ASF não abre.'],
+ mpg:['Formato MPEG antigo não suportado','O app toca MP4, MKV, WebM, HLS, MPEG-TS, FLV e áudio. MPEG-1/2 (DVD) não abre.'],
+ dash:['Formato DASH (.mpd) não suportado','Este canal usa DASH. O app toca HLS (.m3u8), MPEG-TS, FLV, MP4, MKV e WebM.']};
+/* Olha os primeiros bytes do endereço (pelo proxy, com os cabeçalhos do canal) e diz o que o servidor realmente entrega:
+   o erro 4 do vídeo vale tanto para formato desconhecido quanto para HTTP 403/404 ou uma página de erro no lugar do arquivo. */
+async function sniff(u,ms=12000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+ try{const r=await fetch(PX(u,SL,1),{headers:{Range:'bytes=0-65535'},signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer'}),ct=r.headers.get('content-type')||'',xe=r.headers.get('x-err')||'';
+  if(!r.ok)return{st:r.status,ct,xe,f:'',cd:[]};
+  const rd=r.body.getReader();let b=new Uint8Array(0);
+  while(b.length<65536){const x=await rd.read();if(x.done)break;const n=new Uint8Array(b.length+x.value.length);n.set(b);n.set(x.value,b.length);b=n}
+  try{rd.cancel()}catch{}
+  return{st:r.status,ct,xe,f:ASCFmt.detect(b),cd:ASCFmt.codecs(b)}}
+ catch(e){return{st:0,ct:'',xe:'',f:'',cd:[],err:(e&&e.name)||'erro'}}
+ finally{clearTimeout(t);c.abort()}}
+/* Codec que este PC não toca, dito com clareza (só aparece quando o arquivo abre como MP4/MKV mas não reproduz) */
+function codecMsg(r){const M=window.MediaSource,ok=t=>!!(M&&M.isTypeSupported&&M.isTypeSupported(t)),ck=r.cd||[],bad=[];
+ if(ck.includes('hevc')&&!ok('video/mp4; codecs="hvc1.1.6.L93.B0"'))bad.push('vídeo H.265/HEVC (este PC não decodifica)');
+ if(ck.includes('mpeg4'))bad.push('vídeo MPEG-4 antigo (DivX/Xvid)');
+ if(!bad.length)return'';
+ return'O arquivo abre, mas usa '+bad.join(' e ')+'. Codecs encontrados: '+ck.map(ASCFmt.label).join(', ')+'.'}
+/* Ponto de parada: mostra o motivo no meio da tela e NÃO fica tentando de novo (formato que não existe aqui, protocolo que o app não abre) */
+function hardStop(t,s){elog(t+(s?' - '+s:''));dead=1;rtOff();wdOff();gen++;rateOff();if(hls){try{hls.destroy()}catch{}hls=null}mpOff();try{V.pause()}catch{}spin(false);UP=true;pmShow('down',t,s||'');ui()}
+function schemeOk(it){const m=/^([a-z][a-z0-9+.-]*):/i.exec(it.u||'');if(!m||/^https?$/i.test(m[1]))return true;hardStop('Protocolo não suportado','Este item usa '+m[1].toLowerCase()+'://, que o app não consegue abrir (só http e https).');return false}
+/* Filme/série que deu erro 4: descobre o motivo de verdade e age (HLS/TS/FLV escondidos atrás de outra extensão, servidor que recusa, página de erro) */
+async function vodDiag(){if(!cur||P.hidden)return;
+ if(++DGN>3)return hardStop('Não consegui abrir este item','O servidor entrega algo que o app não consegue reproduzir. Abra "Informações" (tecla I) para ver o detalhe.');
+ const c0=CT,u0=cur,u=CAND[ci]||cur.u;spin(true);
+ const r=await sniff(u);if(c0!=CT||cur!=u0||P.hidden||r.st==499)return;
+ const again=f=>{FORCE=f;setTimeout(()=>{if(c0==CT&&cur==u0&&!P.hidden)src(cur.u,V.currentTime||0,1,false)},200)};
+ if(!r.st)return hardStop('Não consegui falar com o servidor',r.err=='AbortError'?'O servidor demorou demais para responder.':(FR(0,r.xe)||'O servidor não respondeu.'));
+ if(r.st>=400){if((r.st==401||r.st==403)&&uaNext())return again('');
+  return hardStop(FR(r.st,r.xe)||'O servidor respondeu HTTP '+r.st,'O servidor não entregou o arquivo. Se acontece com tudo, confira o login e o vencimento da lista.')}
+ const f=r.f;
+ if(f=='hls'||f=='ts'||f=='flv')return again(f);
+ if(NOPLAY[f])return hardStop(NOPLAY[f][0],NOPLAY[f][1]);
+ if(f=='html'||f=='json')return hardStop('O servidor não entregou o vídeo','Veio uma página ou mensagem de erro no lugar do arquivo (login recusado, limite de conexões ou arquivo removido).');
+ hardStop('Formato não suportado',codecMsg(r)||'O arquivo ('+(f&&f!='?'?f.toUpperCase():r.ct||'tipo desconhecido')+') usa um formato ou codec que este computador não toca (erro 4).')}
+/* Canal ao vivo que não abre: na 2ª e na 5ª tentativa olha o que o servidor entrega. Corrige o caminho (HLS/TS/FLV/arquivo), troca a identificação
+   quando o servidor recusa, ou para com explicação quando o formato não existe aqui. O motivo aparece no aviso do canal. */
+async function liveDiag(){if(dgB||!cur)return;dgB=1;const c0=CT,u0=cur,u=CAND[ci]||cur.u;
+ try{const r=await sniff(u,10000);if(c0!=CT||cur!=u0||P.hidden||r.st==499)return;
+  const kick=()=>{if(rtT){rtOff();rtT=setTimeout(rtRun,250)}};
+  if(!r.st)RWHY=r.err=='AbortError'?'O servidor demorou demais para responder':(FR(0,r.xe)||'Sem resposta do servidor');
+  else if(r.st>=400){if((r.st==401||r.st==403)&&uaNext()){RWHY='O servidor recusou (HTTP '+r.st+'); tentando outra identificação';kick()}else RWHY=FR(r.st,r.xe)}
+  else{const f=r.f,want={hls:'hls',ts:'ts',flv:'flv'}[f];
+   if(want&&want!=PIPE){FORCE=want;RWHY='';kick()}
+   else if(['mp4','mkv','webm','audio'].includes(f)&&PIPE!='nat'){FORCE='nat';RWHY='';kick()}
+   else if(NOPLAY[f])return hardStop(NOPLAY[f][0],NOPLAY[f][1]);
+   else if(f=='html'||f=='json')RWHY='O servidor devolveu uma página em vez do vídeo'}
+  if(rtT)pmDown(0)}
+ finally{dgB=0}}
 const M4='Este canal usa um formato que o app não consegue reproduzir neste computador (erro 4).',
  M3='Falha ao decodificar o vídeo deste canal (erro 3). O sinal deste canal pode estar com defeito ou usar um formato que este computador não suporta.',
  MO='Não consegui abrir este canal. O servidor não respondeu ou o formato não é compatível.',
@@ -514,11 +584,13 @@ const pmShow=(k,t,s)=>{const key=k+'|'+t+'|'+s;if(pmK==key)return;pmK=key;PM.cla
  pmHide=()=>{pmK='';PM.hidden=true};
 const rtOff=()=>{clearTimeout(rtT);rtT=0};
 function rtRun(){rtT=0;if(!cur||cur!=rtU||P.hidden)return;de=0;sw=0;rc=0;stuck=0;started=false;tsT=0;nT=0;dead=0;if(CAND.length>1&&rtN>1)ci=(ci+1)%CAND.length;src(cur.u,0,1,false);wdOn()}
+function pmDown(end){pmShow('down','Canal indisponível',!navigator.onLine?'Sem internet. Vou tentar de novo assim que a conexão voltar.':end?'A transmissão terminou. Reabrindo o canal…':(RWHY?RWHY+'. ':'')+'Tentando reconectar… (tentativa '+rtN+')')}
 function reconnect(why,end){if(!cur||P.hidden||!live()||rtT)return;elog(why);
- const n=++rtN,off=!navigator.onLine,ms=window.__rtMs||Math.round(RT[Math.min(n,RT.length)-1]*(.85+Math.random()*.3));rtOk=0;
+ const n=++rtN,ms=window.__rtMs||Math.round(RT[Math.min(n,RT.length)-1]*(.85+Math.random()*.3));rtOk=0;
  gen++;wdOff();rateOff();if(hls){try{hls.destroy()}catch{}hls=null}mpOff();
- pmShow('down','Canal indisponível',off?'Sem internet. Vou tentar de novo assim que a conexão voltar.':end?'A transmissão terminou. Reabrindo o canal…':'Tentando reconectar… (tentativa '+n+')');
- spin(true);rtU=cur;rtT=setTimeout(rtRun,ms)}
+ pmDown(end);
+ spin(true);rtU=cur;rtT=setTimeout(rtRun,ms);
+ if((n==2||n==5)&&!end&&navigator.onLine)liveDiag()}
 /* Para de tentar e avisa o motivo (só filmes e séries: canal ao vivo nunca para, ver reconnect) */
 function giveUp(m){if(live()&&cur&&!P.hidden)return reconnect(m);elog(m);dead=1;wdOff();gen++;if(hls){try{hls.destroy()}catch{}hls=null}mpOff();try{V.pause()}catch{}spin(false);UP=true;$('#pe').textContent=m;toast(m);ui()}
 /* Erro de decodificação (código 3). Escada de tentativas, sem loop:
@@ -534,25 +606,27 @@ function mediaFix(h){const n=++de,again=()=>setTimeout(()=>{if(!P.hidden&&cur&&!
  if(live()&&CAND.length>1&&!sw){sw=1;switchCand();return}
  if(n>=3)return giveUp(M3);
  again()}
-function src(u,at,fresh,forceNat){const g=++gen;if(live())u=CAND[ci]||u;UP=false;viaNat=!!forceNat;
- const nativ=()=>{viaNat=true;V.src=PX(u,SL,1);if(at>0)V.addEventListener('loadedmetadata',()=>{try{V.currentTime=at}catch{}},{once:true});V.play().catch(()=>{})};
+function src(u,at,fresh,forceNat){const g=++gen,fo=FORCE;FORCE='';if(live())u=CAND[ci]||u;UP=false;viaNat=!!forceNat;
+ const nativ=()=>{PIPE='nat';viaNat=true;V.src=PX(u,SL,1);if(at>0)V.addEventListener('loadedmetadata',()=>{try{V.currentTime=at}catch{}},{once:true});V.play().catch(()=>{})};
  if(hls){hls.destroy();hls=null}mpOff();
  /* Fluxo MPEG-TS puro: o Chromium não toca .ts sozinho, então usamos o leitor mpegts.js */
- const tsGo=()=>{viaNat=true;ML().then(()=>{if(g!=gen)return;
-   if(window.mpegts&&mpegts.isSupported()){const p=mp=mpegts.createPlayer({type:'mpegts',isLive:true,url:/^https?:\/\//i.test(u)&&nat()?location.origin+PX(u,SL,1):u},{enableWorker:LS.asc_w=='1',enableStashBuffer:true,stashInitialSize:SL?524288:128,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true,autoCleanupMaxBackwardDuration:30,autoCleanupMinBackwardDuration:12});
-    p.attachMediaElement(V);p.on(mpegts.Events.MEDIA_INFO,i=>{if(p==mp)MI=i});p.on(mpegts.Events.ERROR,(t,d,i)=>{if(p!=mp)return;const cd=t=='NetworkError'&&i&&i.code;if(!started&&[401,403,404,410].includes(cd)&&nextCand())return;
+ const tsGo=ty=>{PIPE=ty=='flv'?'flv':'ts';viaNat=true;ML().then(()=>{if(g!=gen)return;
+   if(window.mpegts&&mpegts.isSupported()){const p=mp=mpegts.createPlayer({type:ty=='flv'?'flv':'mpegts',isLive:live(),url:/^https?:\/\//i.test(u)&&nat()?location.origin+PX(u,SL,1):u},{enableWorker:LS.asc_w=='1',enableStashBuffer:true,stashInitialSize:SL?524288:128,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true,autoCleanupMaxBackwardDuration:30,autoCleanupMinBackwardDuration:12});
+    p.attachMediaElement(V);p.on(mpegts.Events.MEDIA_INFO,i=>{if(p==mp)MI=i});p.on(mpegts.Events.ERROR,(t,d,i)=>{if(p!=mp)return;const cd=t=='NetworkError'&&i&&i.code;if(live()&&cd)RWHY=FR(cd,'')||RWHY;if(!started&&[401,403,404,410].includes(cd)&&nextCand())return;
      if(V.error)return; /* o vídeo já está em erro: quem trata é o aviso do vídeo (evita reiniciar duas vezes) */
      dbg('Canal .ts: '+d+(cd?' (HTTP '+cd+')':'')+(i&&i.msg?' '+String(i.msg).slice(0,70):''));
      if(!started&&d=='FormatUnsupported'){if(!nT){nT=1;mpOff();nativ()}else giveUp(M4);return} /* não é .ts: tenta tocar como arquivo direto */
      setTimeout(()=>{if(p==mp&&!P.hidden&&cur&&!dead)recover()},800)});
     p.load();Promise.resolve(p.play()).catch(()=>{})}
    else giveUp('Este canal só existe em .ts e o leitor não carregou.')})};
- if(live()&&TSU.test(u)){tsGo();return}
+ if(fo=='ts'||TSU.test(u)){tsGo('ts');return} /* .ts ao vivo ou filme em MPEG-TS */
+ if(fo=='flv'||/\.flv(\?|$)/i.test(u)){tsGo('flv');return}
+ if(fo=='nat'){nativ();return}
  /* Arquivo contínuo (.mp4/.mkv/.webm...): é assim que muitos canais 24 h e adultos em loop são servidos. O Chromium toca direto. Quando o arquivo acaba, o app reabre e o servidor segue para o próximo. */
  if(live()&&/\.(mp4|mkv|avi|mov|webm|mpg|mpeg|flv|wmv)(\?|$)/i.test(u)){nativ();return}
  HL().then(()=>{if(g!=gen)return;
   if(!window.Hls)dbg('hls.js não carregou');
-  if(!forceNat&&window.Hls&&Hls.isSupported()&&!/\.(mp4|mkv|avi|mov)(\?|$)/i.test(u)){
+  if(!forceNat&&window.Hls&&Hls.isSupported()&&(fo=='hls'||!/\.(mp4|mkv|avi|mov)(\?|$)/i.test(u))){PIPE='hls';
    hlsLv=live();let LD={};try{if(nat())LD={loader:pld()}}catch{}
    hSL=SL;const h=hls=new Hls(Object.assign(HC(hlsLv,hlsLv&&!started&&CAND.length>1&&!SL,SL),LD,at>0?{startPosition:at}:{}));h.loadSource(u);h.attachMedia(V);
     h.on(Hls.Events.MANIFEST_PARSED,()=>{qualityApply(h);V.play().catch(()=>{})});
@@ -568,9 +642,10 @@ function src(u,at,fresh,forceNat){const g=++gen;if(live())u=CAND[ci]||u;UP=false
     if(d.details=='manifestParsingError'){h.destroy();hls=null;/* o endereço .m3u8 devolveu outra coisa (muitas vezes um .ts puro): tenta a outra versão e depois o leitor .ts */
      if(live()&&!started){if(nextCand())return;if(!tsT){tsT=1;tsGo();return}}
      if(live()&&!CNAT)return giveUp(M4);nativ();return}
+    if(!live()&&!started&&[401,403,404,410].includes(cd)){try{h.destroy()}catch{}hls=null;vodDiag();return} /* filme/série: servidor recusou ou não achou; antes ficava tentando para sempre */
     spin(true);
     if(d.type=='mediaError')mediaFix(h);
-    else if(live())reconnect('Sem resposta do servidor'+sfx);
+    else if(live()){RWHY=FR(cd,xe)||RWHY;reconnect('Sem resposta do servidor'+sfx)}
     else setTimeout(()=>{if(h==hls&&!P.hidden)h.startLoad(-1)},1500)})
   }else if(live()&&!CNAT)giveUp(M4);else nativ()})}
 /* Vigia: se a imagem parar, a bolinha fica girando e o app tenta voltar sozinho (ao vivo: sem desistir) */
@@ -581,9 +656,9 @@ function tick(){if(P.hidden||!cur||RB||rtT)return;if(UP&&V.paused)return;
  const t=V.currentTime,adv=Math.abs(t-lastT)>.25;lastT=t;
  if(!live()&&V.buffered.length){const be=V.buffered.end(V.buffered.length-1);if(be>lastBe+.25)stuck=0;lastBe=be}
  if(V.seeking||dr){stuck=0;return}
- if(adv&&V.readyState>=2){started=true;if(++okS>15)de=0;if(live()&&CAND.length>1){const e=/\.ts(\?|$)/i.test(CAND[ci]||'')?'ts':'m3u8';
+ if(adv&&V.readyState>=2){started=true;uaSave();if(++okS>15)de=0;if(live()&&CAND.length>1){const e=/\.ts(\?|$)/i.test(CAND[ci]||'')?'ts':'m3u8';
   if(SL){const m=(CAND[ci]||'').match(XL);if(m){const o=jg('asc_fu',{});if(o[m[1]]!=e){o[m[1]]=e;const ks=Object.keys(o);if(ks.length>300)delete o[ks[0]];try{LS.asc_fu=JSON.stringify(o)}catch{}}}} /* 24 h: lembra o formato que abriu, canal por canal */
-  else{const k=fmK(cur.u),o=jg('asc_fm',{});if(o[k]!=e){o[k]=e;try{LS.asc_fm=JSON.stringify(o)}catch{}}}}stuck=0;rc=0;spin(false);if(live()){pmHide();if(rtN&&++rtOk>=15){rtN=0;rtOk=0}
+  else{const k=fmK(cur.u),o=jg('asc_fm',{});if(o[k]!=e){o[k]=e;try{LS.asc_fm=JSON.stringify(o)}catch{}}}}stuck=0;rc=0;spin(false);if(live()){pmHide();RWHY='';if(rtN&&++rtOk>=15){rtN=0;rtOk=0}
   if(stabOn()&&(mp||SL)&&!RB&&!V.paused){const r=bufRate(ahead(),TB,!!mp);if(V.playbackRate!=r)V.playbackRate=r}else rateOff()}return}
  stuck++;if(stuck>=2)spin(true);
  for(let i=0;i<V.buffered.length;i++){const s=V.buffered.start(i);if(s>t&&s-t<3){try{V.currentTime=s+.05}catch{}break}}
@@ -596,11 +671,11 @@ function recover(){if(P.hidden||!cur||rtT)return;const nw=Date.now();if(nw-rcAt<
  spin(true);
  if(hls&&n%3){if(n%3==1)hls.startLoad(-1);else hls.recoverMediaError();V.play().catch(()=>{});return}
  src(cur.u,live()?0:V.currentTime,1,viaNat&&live())}
-addEventListener('online',()=>{if(P.hidden||!cur)return;if(rtT){rtOff();rtT=setTimeout(rtRun,300);return}rc=0;recover()});
-function play(it,list,from){clearTimeout(zapT);zapT=0;newCT();if(epgAbort){try{epgAbort.abort()}catch{}epgAbort=null}V.preload='auto';cur=it;rtOff();rtN=0;rtOk=0;pmHide();SL=loopCh(it);TB=4;SA=[];SH=[];wt=0;sw2=0;rateOff();stl=0;stT=Date.now();stA=[];FL={n:0,t:0,d:0,f:0,s:0,b:0};CAND=it.t=='tv'?cands(it.u):[it.u];ci=0;tsT=0;nT=0;de=0;okS=0;dead=0;sw=0;MI=null;BC=null;zap=list&&list.length?list:[it];ori('landscape');bars(true);if(P.hidden)history.pushState({p:1},'');P.hidden=false;$('#quality').hidden=true;const tv=live();
+addEventListener('online',()=>{if(P.hidden||!cur||dead)return;if(rtT){rtOff();rtT=setTimeout(rtRun,300);return}rc=0;recover()});
+function play(it,list,from){clearTimeout(zapT);zapT=0;newCT();UAI=(it.h&&it.h.ua)?0:(+jg('asc_ua',{})[fmK(it.u)]||0);UAS=0;FORCE='';DGN=0;RWHY='';PIPE='';hx(it);if(epgAbort){try{epgAbort.abort()}catch{}epgAbort=null}V.preload='auto';cur=it;rtOff();rtN=0;rtOk=0;pmHide();SL=loopCh(it);TB=4;SA=[];SH=[];wt=0;sw2=0;rateOff();stl=0;stT=Date.now();stA=[];FL={n:0,t:0,d:0,f:0,s:0,b:0};CAND=it.t=='tv'?cands(it.u):[it.u];ci=0;tsT=0;nT=0;de=0;okS=0;dead=0;sw=0;MI=null;BC=null;zap=list&&list.length?list:[it];ori('landscape');bars(true);if(P.hidden)history.pushState({p:1},'');P.hidden=false;$('#quality').hidden=true;const tv=live();
  $('#pt').textContent=it.n;ic('#pv',tv?'sprev':'rw10');ic('#nx',tv?'snext':'fw10');ic('#pp','pause');$('#lv').hidden=!tv;UP=false;$('#sk').hidden=tv;$('#tm').hidden=tv;
  $('#pr').style.width=$('#bf').style.width='0';$('#th').style.left='0';$('#t1').textContent=$('#t2').textContent='0:00';
- $('#pf').classList.toggle('on',S.fav.includes(favK(it)));spin(true);src(it.u);wdOn();epgBar();ui();
+ $('#pf').classList.toggle('on',S.fav.includes(favK(it)));spin(true);if(schemeOk(it)){src(it.u);wdOn()}epgBar();ui();
  if(it.t=='series'){ST.last[title(it.n)]=it.u;saveState()}
  if(from>0&&!tv)V.addEventListener('loadedmetadata',()=>V.currentTime=from,{once:true});
  if(document.activeElement)document.activeElement.blur()}
@@ -622,7 +697,7 @@ V.onloadstart=()=>spin(true);V.onwaiting=()=>{spin(true);if(started&&live()){stl
 V.onended=()=>{if(!live()){saveP(1);const i=zap.indexOf(cur);if(zap[i+1])play(zap[i+1],zap)}else reconnect('A transmissão do canal terminou.',1)};
 V.onerror=()=>{if(P.hidden||!cur||dead||rtT)return;const e=V.error,c=e&&e.code,m=String(e&&e.message||'').replace(/\s+/g,' ').slice(0,70);
  dbg('Erro do vídeo (código '+c+(m?': '+m:'')+')');
- if(c==4&&!hls&&!mp){if(live()&&!started&&nextCand())return;return giveUp(M4)} /* formato não suportado: tentar de novo não resolve */
+ if(c==4&&!hls&&!mp){if(live()&&!started&&nextCand())return;if(!live())return vodDiag();return giveUp(M4)} /* filme/série: descobre se é formato, HTTP recusado ou página de erro */ /* formato não suportado: tentar de novo não resolve */
  if(c==3&&hls&&hls.recoverMediaError)return mediaFix(hls);
  if(c==3&&mp&&live())return mediaFix(null);
  if(c==3&&!live()&&de++>=1)return giveUp(M3);
@@ -670,6 +745,7 @@ async function infoSheet(){if(!cur)return;ui();
  let gpu='';const mk=()=>[
   'Canal: '+cur.n,'Perfil: '+(SL?'24 h / adulto (espera maior, reconecta sozinho)':'normal (reconecta sozinho)')+(rtN?' · reconexões seguidas: '+rtN:''),'RESUMO: '+verdict(),'Leitor: '+rd,
   'Endereço: '+((CAND[ci]||cur.u).match(/\.(m3u8|ts)(\?|$)/i)||[,'direto'])[1],
+  'Identificação: '+(cur.h&&cur.h.ua?'da lista':UAI?'alternativa '+UAI+' (o servidor recusou a padrão)':'padrão')+(cur.h&&cur.h.rf?' · Referer da lista':''),
   'Vídeo: '+vc+(MI&&MI.profile?' · perfil '+MI.profile+(MI.level?' nível '+MI.level:''):'')+(MI&&MI.chromaFormat?' · '+MI.chromaFormat:''),
   'Áudio: '+ac,
   'Trechos: '+(FL.n?FL.n+' · cada um tem '+(FL.d/FL.n).toFixed(1)+' s e baixa em '+(FL.t/FL.n).toFixed(1)+' s (1º byte em '+(FL.f/FL.n).toFixed(1)+' s) · lentos '+FL.s+' · '+(FL.b*8/Math.max(1,FL.d)/1e6).toFixed(1)+' Mbps':'(sem dados)'),
@@ -686,12 +762,10 @@ async function infoSheet(){if(!cur)return;ui();
  $('#ifz').onclick=()=>{$('#sheet').hidden=true};
  if(ADW&&ADW.gpuInfo){try{const g=await ADW.gpuInfo();gpu='Decodificação de vídeo: '+g.video_decode+(g.nohw?' (hardware desligado nos Ajustes)':'')+'\nPlaca de vídeo: '+(g.gl||'?')+'\nChromium '+g.chrome+' · Electron '+g.electron;text=mk();const pre=$('#ifx');if(pre)pre.textContent=text}catch{}}}
 /* Teste do endereço: baixa só os primeiros bytes e diz o que o servidor entrega (lista HLS, MPEG-TS, MP4, MKV, página de erro...) */
-async function probe(u){const c=new AbortController(),t0=performance.now();
- try{const r=await tf(u,12000,c.signal),rd=r.body.getReader(),{value}=await rd.read(),ms=Math.round(performance.now()-t0);c.abort();
-  const b=value||new Uint8Array(),a=n=>String.fromCharCode(...b.slice(0,n)),
-  f=a(7)=='#EXTM3U'?'lista HLS (.m3u8)':b[0]==0x47?'MPEG-TS':a(12).slice(4,8)=='ftyp'?'MP4':(b[0]==0x1a&&b[1]==0x45&&b[2]==0xdf&&b[3]==0xa3)?'MKV/WebM':/^\s*</.test(a(20))?'página de texto/erro (não é vídeo)':'desconhecido';
-  return'HTTP '+r.status+' · '+(r.headers.get('content-type')||'sem tipo')+' · formato: '+f+' · 1º dado em '+ms+' ms'}
- catch(e){return'sem resposta em 12 s ('+((e&&e.name)||'erro')+')'}}
+async function probe(u){const t0=performance.now(),r=await sniff(u,12000),ms=Math.round(performance.now()-t0);
+ if(!r.st)return'sem resposta em 12 s ('+(r.err||'erro')+')'+(r.xe?' ['+r.xe+']':'');
+ const N={hls:'lista HLS (.m3u8)',ts:'MPEG-TS',flv:'FLV',mp4:'MP4',mkv:'MKV',webm:'WebM',avi:'AVI (o app não toca)',asf:'WMV/ASF (o app não toca)',mpg:'MPEG antigo (o app não toca)',audio:'áudio',html:'página de texto/erro (não é vídeo)',json:'dados JSON (não é vídeo)',dash:'DASH (.mpd, o app não toca)','?':'desconhecido'};
+ return'HTTP '+r.st+' · '+(r.ct||'sem tipo')+' · formato: '+(r.f?N[r.f]||r.f:'—')+(r.cd&&r.cd.length?' · codecs: '+r.cd.map(ASCFmt.label).join(', '):'')+(FR(r.st>=400?r.st:0,r.xe)?' · '+FR(r.st>=400?r.st:0,r.xe):'')+' · 1º dado em '+ms+' ms'}
 $('#inf').onclick=infoSheet;
 $('#pip').onclick=async()=>{try{document.pictureInPictureElement?await document.exitPictureInPicture():await V.requestPictureInPicture()}catch{toast('Imagem sobre imagem indisponível para este vídeo.',1)}};
 V.onclick=()=>{clearTimeout(ck);ck=setTimeout(tog,230)};V.ondblclick=()=>{clearTimeout(ck);togFs()};let ck;

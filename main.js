@@ -3,7 +3,7 @@ const { app, BrowserWindow, ipcMain, protocol, session, safeStorage, Notificatio
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('stream');
-const { open, serve, createChannelGate } = require('./lib/proxy');
+const { open, serve, createChannelGate, parseExtra } = require('./lib/proxy');
 const { createImageService } = require('./lib/images');
 
 const SRC = path.join(__dirname, 'src');
@@ -85,8 +85,10 @@ async function handleProtocol(request) {
     const isImg = /image\//i.test(request.headers.get('accept') || '');
     /* s=1: canal 24 h / adulto (servidor lento para comecar): o proxy espera mais pela resposta */
     const slow = u.searchParams.get('s') === '1';
+    /* h=: cabeçalhos que a lista pediu para este canal (User-Agent, Referer...), já filtrados em parseExtra */
+    const extra = parseExtra(u.searchParams.get('h'));
     try {
-      return await serve(target, hd, { signal: gate.signal(u.searchParams.get('c'), request.signal), image: isImg, slow }, Readable);
+      return await serve(target, hd, { signal: gate.signal(u.searchParams.get('c'), request.signal), image: isImg, slow, extra }, Readable);
     } catch {
       return new Response(null, { status: 502 });
     }
