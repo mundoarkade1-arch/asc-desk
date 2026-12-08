@@ -262,3 +262,22 @@ test('lista com User-Agent proprio e 403: ainda tenta o plano B (Chromium) com o
   setBrowserFetch(null);
   s.close();
 });
+
+test('plano B: o Chromium tambem tenta identificacoes de app (okhttp...) e lembra qual serviu', async () => {
+  const { setBrowserFetch } = require('../lib/proxy');
+  const s = await server((req, res) => { res.writeHead(403, { Server: 'cloudflare' }); res.end('x'); });
+  const seen = [];
+  setBrowserFetch(async (url, headers) => {
+    seen.push(headers['User-Agent'] || '(padrao)');
+    const ok = headers['User-Agent'] === 'ExoPlayerLib/2.19.1';
+    return { status: ok ? 200 : 403, message: '', headers: { 'content-type': 'video/mp2t', server: 'cloudflare' }, finalUrl: url, body: Readable.from([Buffer.from('ok')]) };
+  });
+  const r = await open(base(s) + '/m/1.mp4', {}, { allowPrivate: true });
+  assert.strictEqual(r.status, 200);
+  r.body.resume();
+  seen.length = 0;
+  const r2 = await open(base(s) + '/m/2.mp4', {}, { allowPrivate: true });
+  assert.strictEqual(r2.status, 200);
+  assert.deepStrictEqual(seen, ['ExoPlayerLib/2.19.1'], 'vai direto pela identificacao que serviu');
+  r2.body.resume(); setBrowserFetch(null); s.close();
+});
