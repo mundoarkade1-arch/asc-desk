@@ -530,7 +530,7 @@ const NOPLAY={avi:['Formato AVI não suportado','O app toca MP4, MKV, WebM, HLS,
    o erro 4 do vídeo vale tanto para formato desconhecido quanto para HTTP 403/404 ou uma página de erro no lugar do arquivo. */
 async function sniff(u,ms=12000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
  try{const r=await fetch(PX(u,SL,1),{headers:{Range:'bytes=0-65535'},signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer'}),ct=r.headers.get('content-type')||'',xe=(r.headers.get('x-err')||'')+(r.headers.get('x-cf')?':'+r.headers.get('x-cf'):'');
-  if(!r.ok)return{st:r.status,ct,xe,f:'',cd:[]};
+  if(!r.ok)return{st:r.status,ct,xe,f:'',cd:[],dg:r.headers.get('x-diag')||''};
   const rd=r.body.getReader();let b=new Uint8Array(0);
   while(b.length<65536){const x=await rd.read();if(x.done)break;const n=new Uint8Array(b.length+x.value.length);n.set(b);n.set(x.value,b.length);b=n}
   try{rd.cancel()}catch{}
@@ -553,7 +553,7 @@ async function vodDiag(){if(!cur||P.hidden)return;
  const r=await sniff(u);if(c0!=CT||cur!=u0||P.hidden||r.st==499)return;
  const again=f=>{FORCE=f;setTimeout(()=>{if(c0==CT&&cur==u0&&!P.hidden)src(cur.u,V.currentTime||0,1,false)},200)};
  if(!r.st)return hardStop('Não consegui falar com o servidor',r.err=='AbortError'?'O servidor demorou demais para responder.':(FR(0,r.xe)||'O servidor não respondeu.'));
- if(r.st>=400){if((r.st==401||r.st==403)&&uaNext())return again('');
+ if(r.st>=400){if(r.dg){try{elog('Diagnóstico: '+decodeURIComponent(r.dg))}catch{}}if((r.st==401||r.st==403)&&uaNext())return again('');
   return hardStop(FR(r.st,r.xe)||'O servidor respondeu HTTP '+r.st,(/^CLOUDFLARE/.test(r.xe||'')?'Esta é uma regra do servidor do provedor, não do app. Peça ao provedor o endereço com nome (domínio) ou a liberação do seu acesso; se a lista tiver outro endereço (espelho), teste ele.':'O servidor não entregou o arquivo. Se acontece com tudo, confira o login e o vencimento da lista.'))}
  const f=r.f;
  if(f=='hls'||f=='ts'||f=='flv')return again(f);
