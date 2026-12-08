@@ -22,6 +22,10 @@
         Math.abs(o.c.k[0] - 0.137) < 0.02 && Math.abs(o.c.k[1] - 0.475) < 0.02 && Math.abs(o.c.k[2] - 0.949) < 0.02) {
       o.c.k = [rgb[0], rgb[1], rgb[2], 1];
     }
+    /* o nome (texto) também: a cor da letra fica em "fc" */
+    if (Array.isArray(o.fc) && Math.abs(o.fc[0] - 0.137) < 0.02 && Math.abs(o.fc[1] - 0.475) < 0.02 && Math.abs(o.fc[2] - 0.949) < 0.02) {
+      o.fc = [rgb[0], rgb[1], rgb[2]];
+    }
     for (var k in o) if (o[k] && typeof o[k] === 'object') recolor(o[k], rgb);
   }
   function play(data) {
