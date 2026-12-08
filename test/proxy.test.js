@@ -183,3 +183,19 @@ test('cookie da lista não segue redirecionamento para outro servidor', async ()
   assert.strictEqual(uaB, 'UA-X');
   a.close(); b.close();
 });
+
+test('servidor que recusa o app (403): tenta outras identificacoes e lembra a que funcionou', async () => {
+  const seen = [];
+  const s = await server((req, res) => {
+    const ua = req.headers['user-agent'] || ''; seen.push(ua);
+    if (/IPTVSmartersPro/.test(ua)) { res.writeHead(200, { 'Content-Type': 'video/mp2t' }); res.end('ok'); } else { res.writeHead(403); res.end('no'); }
+  });
+  const r = await open(base(s) + '/live/u/p/1.ts', { 'user-agent': 'asc-desk/1.0 Electron/33' }, { allowPrivate: true });
+  assert.strictEqual(r.status, 200);
+  r.body.resume();
+  seen.length = 0;
+  const r2 = await open(base(s) + '/live/u/p/2.ts', { 'user-agent': 'asc-desk/1.0 Electron/33' }, { allowPrivate: true });
+  assert.strictEqual(r2.status, 200);
+  assert.strictEqual(seen.length, 1, 'lembra a identificacao e vai direto');
+  r2.body.resume(); s.close();
+});
